@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ t.app_name }} - {{ t.dashboard_title }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         html { overflow-y: auto; scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
@@ -588,89 +589,93 @@
 
         async function processPayment(method, amount) {
             closePaymentModal();
-            
-            // Show loading state
-            const loadingModal = document.createElement('div');
-            loadingModal.id = 'loading-modal';
-            loadingModal.className = 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50';
-            loadingModal.innerHTML = `
-                <div class="bg-white rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl text-center">
-                    <div class="w-16 h-16 rounded-full bg-blue-100 flex items-center justify-center mx-auto mb-6 animate-spin">
-                        <svg class="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.processing_payment }}</h3>
-                    <p class="text-slate-500 mb-4">Redirecting to ${method.toUpperCase()}...</p>
-                    <div class="text-sm text-slate-400">
-                        <p>Amount: ₹${amount}</p>
-                        <p>Transaction ID: <span id="transaction-id">Generating...</span></p>
-                    </div>
-                </div>
-            `;
-            document.body.appendChild(loadingModal);
+            showPaymentStatus('Creating secure order', 'Preparing Razorpay Checkout...', true);
 
-            // Generate transaction ID
-            const transactionId = 'TXN' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).substring(2, 6).toUpperCase();
-            document.getElementById('transaction-id').textContent = transactionId;
+            try {
+                const orderResponse = await fetch('/api/payment/create-order', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({amount: amount})
+                });
+                const orderData = await orderResponse.json();
+                closePaymentStatus();
 
-            // Simulate payment processing delay
-            await new Promise(resolve => setTimeout(resolve, 2000));
+                if (!orderResponse.ok || !orderData.success) {
+                    showPaymentStatus('Payment setup failed', orderData.message || 'Unable to create payment order.', false);
+                    return;
+                }
 
-            // Redirect to payment gateway (simulated)
-            const paymentUrls = {
-                'phonepe': 'https://phon.pe/upi/pay',
-                'paytm': 'https://paytm.com/pay', 
-                'gpay': 'https://pay.google.com'
-            };
+                const options = {
+                    key: orderData.key_id,
+                    amount: orderData.amount,
+                    currency: orderData.currency,
+                    name: 'QTICK',
+                    description: `Wallet recharge ₹${amount}`,
+                    order_id: orderData.order_id,
+                    prefill: orderData.passenger || {},
+                    theme: {color: '#176b87'},
+                    modal: {
+                        ondismiss: function() {
+                            showPaymentStatus('Payment cancelled', 'No wallet balance was changed.', false);
+                        }
+                    },
+                    handler: async function(response) {
+                        showPaymentStatus('Verifying payment', 'Confirming payment with the QTICK server...', true);
+                        try {
+                            const verifyResponse = await fetch('/api/payment/verify', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({
+                                    razorpay_order_id: response.razorpay_order_id,
+                                    razorpay_payment_id: response.razorpay_payment_id,
+                                    razorpay_signature: response.razorpay_signature
+                                })
+                            });
+                            const verifyData = await verifyResponse.json();
+                            closePaymentStatus();
+                            if (!verifyResponse.ok || !verifyData.success) {
+                                showPaymentStatus('Verification failed', verifyData.message || 'The payment could not be confirmed.', false);
+                                return;
+                            }
+                            window.location.reload();
+                        } catch (error) {
+                            closePaymentStatus();
+                            showPaymentStatus('Verification failed', 'The payment could not be confirmed. The wallet was not changed by this browser action.', false);
+                        }
+                    }
+                };
 
-            // In production, this would redirect to actual payment gateway
-            // For testing, we'll simulate successful payment
-            loadingModal.innerHTML = `
-                <div class="bg-white rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl text-center">
-                    <div class="w-20 h-20 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-6">
-                        <svg class="w-10 h-10 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.payment_success }}</h3>
-                    <p class="text-slate-500 mb-4">Your wallet has been recharged</p>
-                    <div class="text-sm text-slate-600 bg-slate-50 rounded-xl p-4 mb-4">
-                        <p class="font-semibold">Transaction Details:</p>
-                        <p>Amount: ₹${amount}</p>
-                        <p>Transaction ID: ${transactionId}</p>
-                        <p>Payment Method: ${method.toUpperCase()}</p>
-                    </div>
-                    <button onclick="completePayment(${amount}, '${transactionId}')" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 text-white font-semibold transition">
-                        Continue to Dashboard
-                    </button>
-                </div>
-            `;
+                const checkout = new Razorpay(options);
+                checkout.on('payment.failed', function(response) {
+                    closePaymentStatus();
+                    showPaymentStatus('Payment failed', response.error?.description || 'No wallet balance was changed.', false);
+                });
+                checkout.open();
+            } catch (error) {
+                closePaymentStatus();
+                showPaymentStatus('Payment setup failed', 'Unable to reach the QTICK payment service.', false);
+            }
         }
 
-        async function completePayment(amount, transactionId) {
-            // Send payment completion to server
-            try {
-                const response = await fetch('/wallet/recharge', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/x-www-form-urlencoded',
-                    },
-                    body: `amount=${amount}&transaction_id=${transactionId}`
-                });
-                
-                if (response.ok) {
-                    // Reload page to show updated balance
-                    window.location.href = '/dashboard';
-                } else {
-                    alert('{{ t.payment_processing_failed }}');
-                    closePaymentModal();
-                }
-            } catch (error) {
-                console.error('Payment completion error:', error);
-                alert('{{ t.payment_processing_failed }}');
-                closePaymentModal();
-            }
+        function showPaymentStatus(title, message, success) {
+            const existing = document.getElementById('payment-status-modal');
+            if (existing) existing.remove();
+            const modal = document.createElement('div');
+            modal.id = 'payment-status-modal';
+            modal.className = 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4';
+            modal.innerHTML = `
+                <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl text-center" role="alertdialog" aria-modal="true">
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">${title}</h3>
+                    <p class="text-slate-500 mb-5">${message}</p>
+                    <button onclick="closePaymentStatus()" class="w-full py-3 rounded-xl ${success ? 'bg-cyan-600' : 'bg-slate-700'} text-white font-semibold">Close</button>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        function closePaymentStatus() {
+            const modal = document.getElementById('payment-status-modal');
+            if (modal) modal.remove();
         }
 
         // Auto-refresh dashboard for live travel status updates

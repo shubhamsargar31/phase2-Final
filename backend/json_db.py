@@ -57,6 +57,7 @@ SIM_CONFIG_DB_PATH = os.path.join(DB_DIR, 'simulation_config.json')
 DENIALS_DB_PATH = os.path.join(DB_DIR, 'denials.json')
 FRAUD_REPORTS_DB_PATH = os.path.join(DB_DIR, 'fraud_reports.json')
 BIOMETRIC_KEY_PATH = os.path.join(DB_DIR, '.biometric_key')
+PAYMENT_ORDERS_DB_PATH = os.path.join(DB_DIR, 'payment_orders.json')
 
 
 def _load_biometric_key():
@@ -245,8 +246,17 @@ def init_db():
     _init_simulation_config_db()
     _init_denials_db()
     _init_fraud_reports_db()
+    _init_payment_orders_db()
     
     print("Database initialized successfully")
+
+
+def _init_payment_orders_db():
+    """Initialize locally stored Razorpay orders for verification and reconciliation."""
+    if not os.path.exists(PAYMENT_ORDERS_DB_PATH):
+        _write_json_file(PAYMENT_ORDERS_DB_PATH, [])
+    elif not isinstance(_read_json_file(PAYMENT_ORDERS_DB_PATH), list):
+        _write_json_file(PAYMENT_ORDERS_DB_PATH, [])
 
 
 def _init_fraud_reports_db():
@@ -883,6 +893,109 @@ def create_placeholder_user(email):
 # ============================================================================
 # WALLET MANAGEMENT FUNCTIONS
 # ============================================================================
+
+def create_payment_order_record(order):
+    with DB_LOCK:
+        orders = _read_json_file(PAYMENT_ORDERS_DB_PATH)
+        if not isinstance(orders, list):
+            orders = []
+        orders.append(order)
+        _write_json_file(PAYMENT_ORDERS_DB_PATH, orders)
+        return order
+
+
+def get_payment_order(razorpay_order_id):
+    with DB_LOCK:
+        orders = _read_json_file(PAYMENT_ORDERS_DB_PATH)
+        if not isinstance(orders, list):
+            return None
+        for order in orders:
+            if order.get('razorpay_order_id') == razorpay_order_id:
+                return dict(order)
+        return None
+
+
+def complete_payment_recharge(order_id, payment_id, signature):
+    """Atomically reject duplicate payments and credit a successful Razorpay recharge."""
+    with DB_LOCK:
+        orders = _read_json_file(PAYMENT_ORDERS_DB_PATH)
+        wallets = _read_json_file(WALLETS_DB_PATH)
+        transactions = _read_json_file(TRANSACTIONS_DB_PATH)
+
+        if not isinstance(orders, list):
+            orders = []
+        if not isinstance(wallets, list):
+            wallets = []
+        if not isinstance(transactions, list):
+            transactions = []
+
+        order = next((item for item in orders if item.get('razorpay_order_id') == order_id), None)
+        if order is None:
+            return {'success': False, 'message': 'Payment order not found', 'code': 'order_not_found'}
+
+        if order.get('status') == 'CREDITED' and order.get('payment_id') == payment_id:
+            return {
+                'success': True,
+                'duplicate': True,
+                'new_balance': get_wallet(order['user_id']).get('balance', 0.0),
+                'order': dict(order),
+            }
+
+        for tx in transactions:
+            if tx.get('razorpay_payment_id') == payment_id:
+                return {
+                    'success': True,
+                    'duplicate': True,
+                    'new_balance': get_wallet(order['user_id']).get('balance', 0.0),
+                    'order': dict(order),
+                }
+
+        wallet = next((item for item in wallets if item.get('user_id') == order['user_id']), None)
+        if wallet is None:
+            return {'success': False, 'message': 'Please create a wallet first', 'code': 'wallet_missing'}
+
+        amount = float(order['amount_paise']) / 100.0
+        new_balance = float(wallet.get('balance', 0.0)) + amount
+        for index, item in enumerate(wallets):
+            if item.get('user_id') == order['user_id']:
+                wallets[index]['balance'] = new_balance
+                wallets[index]['updated_at'] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                break
+
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        internal_id = max((tx.get('id', 0) for tx in transactions), default=0) + 1
+        transactions.append({
+            'id': internal_id,
+            'user_id': order['user_id'],
+            'amount': amount,
+            'type': 'CREDIT',
+            'description': f"Wallet Recharge - ₹{int(amount)} (Razorpay: {payment_id})",
+            'time': now,
+            'gateway': 'razorpay',
+            'currency': 'INR',
+            'razorpay_order_id': order_id,
+            'razorpay_payment_id': payment_id,
+            'payment_status': 'captured',
+        })
+
+        for index, item in enumerate(orders):
+            if item.get('razorpay_order_id') == order_id:
+                orders[index]['status'] = 'CREDITED'
+                orders[index]['payment_id'] = payment_id
+                orders[index]['signature'] = signature
+                orders[index]['credited_at'] = now
+                break
+
+        _write_json_file(WALLETS_DB_PATH, wallets)
+        _write_json_file(TRANSACTIONS_DB_PATH, transactions)
+        _write_json_file(PAYMENT_ORDERS_DB_PATH, orders)
+
+        return {
+            'success': True,
+            'duplicate': False,
+            'new_balance': new_balance,
+            'order': dict(order),
+        }
 
 def get_wallet(user_id):
     """

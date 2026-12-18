@@ -9,6 +9,7 @@ import time
 import csv
 import io
 from datetime import datetime, timedelta
+from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -19,6 +20,9 @@ from flask_mail import Mail, Message
 import json_db as db
 import services as svc
 import i18n
+import payment_service
+
+load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.env'))
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE_DIR = os.path.join(BASE_DIR, 'templates')
@@ -873,30 +877,151 @@ def logout():
 
 @app.route('/wallet/recharge', methods=['POST'])
 def wallet_recharge():
+    return jsonify({
+        'success': False,
+        'message': 'Direct wallet recharge is disabled. Complete checkout and backend verification.'
+    }), 410
+
+
+@app.route('/api/payment/create-order', methods=['POST'])
+def create_payment_order():
     if 'user_id' not in session:
-        return redirect(url_for('login'))
-    amount = float(request.form.get('amount', 0))
-    transaction_id = request.form.get('transaction_id', '')
-    
-    if amount <= 0:
-        flash(i18n.tr('invalid_amount'), 'error')
-        return redirect(url_for('dashboard'))
-    
-    # Generate transaction ID if not provided
-    if not transaction_id:
-        import time
-        transaction_id = 'TXN' + str(int(time.time() * 1000))
-    
-    description = f'Wallet Recharge - ₹{int(amount)}'
-    if transaction_id:
-        description += f' (TXN: {transaction_id})'
-    
-    res = svc.wallet_credit(session['user_id'], amount, description)
-    if res['success']:
-        flash(f'Wallet recharged with ₹{int(amount)}. Transaction ID: {transaction_id}', 'success')
-    else:
-        flash(res.get('message', i18n.tr('recharge_failed')), 'error')
-    return redirect(url_for('dashboard'))
+        return jsonify({'success': False, 'message': 'Please sign in again.'}), 401
+
+    user_id = session['user_id']
+    if not db.get_wallet(user_id):
+        return jsonify({'success': False, 'message': 'Please create a wallet first.'}), 400
+
+    data = request.get_json(silent=True) or request.form
+    try:
+        amount = payment_service.validate_recharge_amount(data.get('amount'))
+    except ValueError as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 400
+
+    internal_reference = f"QTICK-{user_id}-{secrets.token_hex(8)}"
+    try:
+        gateway_order = payment_service.create_payment_order(amount, internal_reference)
+    except payment_service.PaymentConfigurationError as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 503
+    except payment_service.PaymentGatewayError as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 502
+
+    user = db.get_user_by_id(user_id)
+    db.create_payment_order_record({
+        'internal_reference': internal_reference,
+        'user_id': user_id,
+        'razorpay_order_id': gateway_order['razorpay_order_id'],
+        'amount_paise': gateway_order['amount'],
+        'amount': amount,
+        'currency': gateway_order['currency'],
+        'status': 'CREATED',
+        'payment_id': None,
+        'signature': None,
+        'created_at': datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    })
+
+    return jsonify({
+        'success': True,
+        'key_id': gateway_order['key_id'],
+        'order_id': gateway_order['razorpay_order_id'],
+        'amount': gateway_order['amount'],
+        'currency': gateway_order['currency'],
+        'internal_reference': internal_reference,
+        'passenger': {
+            'name': user.get('name', '') if user else '',
+            'email': user.get('email', '') if user else '',
+            'mobile': user.get('mobile', '') if user else '',
+        },
+    })
+
+
+@app.route('/api/payment/verify', methods=['POST'])
+def verify_payment():
+    if 'user_id' not in session:
+        return jsonify({'success': False, 'message': 'Please sign in again.'}), 401
+
+    data = request.get_json(silent=True) or request.form
+    order_id = str(data.get('razorpay_order_id', '')).strip()
+    payment_id = str(data.get('razorpay_payment_id', '')).strip()
+    signature = str(data.get('razorpay_signature', '')).strip()
+
+    if not order_id or not payment_id or not signature:
+        return jsonify({'success': False, 'message': 'Incomplete payment details.'}), 400
+
+    local_order = db.get_payment_order(order_id)
+    if not local_order:
+        return jsonify({'success': False, 'message': 'Payment order not found.'}), 404
+    if local_order.get('user_id') != session['user_id']:
+        return jsonify({'success': False, 'message': 'Payment order does not belong to this passenger.'}), 403
+
+    try:
+        verified = payment_service.verify_payment_signature(order_id, payment_id, signature)
+    except payment_service.PaymentConfigurationError as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 503
+    except ValueError as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 400
+    if not verified:
+        return jsonify({'success': False, 'message': 'Invalid payment signature.'}), 400
+
+    try:
+        payment = payment_service.fetch_payment(payment_id)
+        payment_service.validate_payment(
+            payment,
+            expected_order_id=order_id,
+            expected_amount_paise=local_order['amount_paise'],
+        )
+    except payment_service.PaymentGatewayError as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 502
+    except ValueError as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 400
+
+    result = db.complete_payment_recharge(order_id, payment_id, signature)
+    if not result['success']:
+        return jsonify(result), 400
+
+    return jsonify({
+        'success': True,
+        'duplicate': result['duplicate'],
+        'new_balance': result['new_balance'],
+        'message': 'Wallet recharge confirmed.' if not result['duplicate'] else 'Payment already confirmed.',
+    })
+
+
+@app.route('/api/payment/webhook', methods=['POST'])
+def razorpay_webhook():
+    signature = request.headers.get('X-Razorpay-Signature', '').strip()
+    if not payment_service.verify_webhook_signature(request.get_data(cache=True), signature):
+        return jsonify({'success': False, 'message': 'Invalid webhook signature.'}), 401
+
+    payload = request.get_json(silent=True) or {}
+    event = payload.get('event', '')
+    if event != 'payment.captured':
+        return jsonify({'success': True, 'received': True}), 200
+
+    entity = payload.get('payload', {}).get('payment', {}).get('entity', {})
+    order_id = str(entity.get('order_id', '')).strip()
+    payment_id = str(entity.get('id', '')).strip()
+    amount_paise = entity.get('amount')
+    currency = str(entity.get('currency', '')).upper()
+
+    local_order = db.get_payment_order(order_id)
+    if not local_order:
+        return jsonify({'success': False, 'message': 'Unknown payment order.'}), 404
+    if currency != 'INR' or int(amount_paise or -1) != int(local_order['amount_paise']):
+        return jsonify({'success': False, 'message': 'Webhook amount or currency mismatch.'}), 400
+
+    try:
+        payment = payment_service.fetch_payment(payment_id)
+        payment_service.validate_payment(payment, order_id, local_order['amount_paise'])
+    except (payment_service.PaymentGatewayError, ValueError):
+        return jsonify({'success': True, 'received': True, 'credited': False}), 200
+
+    result = db.complete_payment_recharge(order_id, payment_id, '')
+    return jsonify({
+        'success': True,
+        'received': True,
+        'credited': not result.get('duplicate', False),
+    }), 200
 
 
 # ==========================================================================
