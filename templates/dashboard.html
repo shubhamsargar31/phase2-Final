@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QTICK - Passenger Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        html { overflow-y: auto; scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
+        html, body { overflow-x: hidden; }
+        body { font-family: 'Inter', sans-serif; min-height: 100vh; height: auto; display: flex; flex-direction: column; }
+        #main-content { flex: 1; }
+        .dash-bg { background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 50%, #f0fdf4 100%); }
+        .dash-bg::before {
+            content: "";
+            position: fixed; inset: 0;
+            background-image:
+                radial-gradient(circle at 20% 10%, rgba(34,211,238,0.12) 0, transparent 40%),
+                radial-gradient(circle at 80% 90%, rgba(139,92,246,0.10) 0, transparent 45%);
+            pointer-events: none;
+            z-index: 0;
+        }
+        .scroll-wrap { position: relative; z-index: 1; }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-track { background: rgba(148, 163, 184, 0.1); }
+        ::-webkit-scrollbar-thumb { background: rgba(6, 182, 212, 0.5); border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(6, 182, 212, 0.75); }
+    </style>
+</head>
+<body class="dash-bg min-h-screen">
+    <nav class="sticky top-0 z-50 bg-gradient-to-r from-slate-900 via-blue-900 to-cyan-800 text-white shadow-xl backdrop-blur-md scroll-wrap">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center border border-white/20">
+                        <svg class="w-5 h-5 text-cyan-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="font-extrabold text-lg tracking-tight">QTICK</h1>
+                        <p class="text-xs text-cyan-200/70 -mt-0.5">Your Fingerprint is Your Ticket.</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-2">
+                        <div class="w-9 h-9 rounded-full bg-cyan-500/20 border border-cyan-300/30 flex items-center justify-center font-bold text-sm">
+                            {{ (user.name if user else '?')[:1]|upper }}
+                        </div>
+                        <span class="hidden sm:inline text-sm font-medium">{{ user.name if user else 'Guest' }}</span>
+                    </div>
+                    <a href="{{ url_for('logout') }}"
+                        class="px-3 py-1.5 rounded-lg text-sm font-medium bg-white/10 hover:bg-white/20 border border-white/10 transition">
+                        Logout
+                    </a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div id="main-content" class="scroll-wrap max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="mb-5 p-4 rounded-2xl text-sm flex items-center gap-3 {% if category == 'success' %}bg-emerald-50 text-emerald-800 border border-emerald-200{% elif category == 'error' %}bg-red-50 text-red-800 border border-red-200{% else %}bg-sky-50 text-sky-800 border border-sky-200{% endif %}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        {% if insufficient_funds %}
+            <div class="mb-5 bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start gap-3">
+                <svg class="w-6 h-6 text-red-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                </svg>
+                <div>
+                    <p class="font-bold text-red-800">Insufficient Funds</p>
+                    <p class="text-red-700 text-sm mt-0.5">
+                        Your wallet balance is &#8377;{{ "%.2f"|format(wallet_balance|default(0.0)) }}, below the minimum required
+                        &#8377;{{ "%.2f"|format(min_balance|default(50)) }}. Please recharge your wallet &mdash; the gate will not open until you do.
+                    </p>
+                </div>
+            </div>
+        {% endif %}
+
+        <div class="mb-8 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h2 class="text-2xl font-extrabold text-slate-800">Welcome, {{ user.name if user else 'there' }} 👋</h2>
+                <p class="text-slate-500 text-sm mt-1">Travel smart, pay smart with biometric ticketing.</p>
+            </div>
+        </div>
+
+        {% if active_travel %}
+            <div class="mb-6 bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 rounded-3xl p-6 shadow-xl text-white flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-4">
+                    <div class="w-14 h-14 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center animate-pulse">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    </div>
+                    <div>
+                        <p class="text-xs uppercase tracking-wider opacity-85 font-bold">🚆 Journey in Progress</p>
+                        <p class="text-2xl font-extrabold mt-0.5">Boarded @ {{ active_travel.from_station or 'Unknown' }}</p>
+                        <p class="text-sm opacity-90 mt-0.5">Since {{ active_travel.entry_time or '' }}</p>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <p class="text-xs opacity-80">Tap fingerprint at exit gate</p>
+                    <p class="text-lg font-bold mt-1">To complete journey</p>
+                </div>
+            </div>
+        {% endif %}
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+            <div class="lg:col-span-2 space-y-6">
+                <!-- Virtual Wallet Card -->
+                {% if wallet %}
+                <div class="bg-gradient-to-br from-slate-800 via-slate-900 to-black rounded-3xl p-6 shadow-2xl text-white relative overflow-hidden">
+                    <!-- Card background effects -->
+                    <div class="absolute top-0 right-0 w-64 h-64 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2"></div>
+                    <div class="absolute bottom-0 left-0 w-48 h-48 bg-gradient-to-br from-cyan-500/10 to-emerald-500/10 rounded-full blur-2xl translate-y-1/2 -translate-x-1/2"></div>
+                    
+                    <div class="relative">
+                        <!-- Card Header -->
+                        <div class="flex items-center justify-between mb-6">
+                            <div class="flex items-center gap-3">
+                                <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <p class="text-xs text-slate-400 font-medium">QTICK</p>
+                                    <p class="text-sm font-bold">Wallet</p>
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <p class="text-xs text-slate-400">User ID</p>
+                                <p class="text-sm font-mono tracking-wider">#{{ user.id if user else '0000' }}</p>
+                            </div>
+                        </div>
+
+                        <!-- Balance Display -->
+                        <div class="mb-6">
+                            <p class="text-sm text-slate-400 mb-1">Available Balance</p>
+                            <p id="wallet-balance" class="text-4xl font-extrabold tracking-tight">₹{{ "%.2f"|format(wallet.balance if wallet else 0.0) }}</p>
+                            <p class="text-xs text-slate-500 mt-1">Min. balance required: ₹50</p>
+                        </div>
+
+                        <!-- Card Details -->
+                        <div class="grid grid-cols-2 gap-4 mb-6">
+                            <div>
+                                <p class="text-xs text-slate-500 mb-1">Card Holder</p>
+                                <p class="text-sm font-semibold">{{ wallet.full_name if wallet.full_name else user.name if user else 'User Name' }}</p>
+                            </div>
+                            <div>
+                                <p class="text-xs text-slate-500 mb-1">UPI ID</p>
+                                <p class="text-sm font-semibold">{{ wallet.upi_id if wallet else 'N/A' }}</p>
+                            </div>
+                        </div>
+
+                        <!-- Quick Actions -->
+                        <div class="border-t border-slate-700 pt-4">
+                            <p class="text-xs text-slate-400 mb-3 font-semibold uppercase tracking-wider">Quick Recharge</p>
+                            <div class="flex flex-wrap gap-2" id="quick-recharge-buttons">
+                                <button onclick="initiatePayment(100)" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 border border-slate-600 text-sm font-semibold transition">₹100</button>
+                                <button onclick="initiatePayment(500)" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 border border-slate-600 text-sm font-semibold transition">₹500</button>
+                                <button onclick="initiatePayment(1000)" class="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-sm font-semibold transition shadow-lg">₹1000</button>
+                            </div>
+                        </div>
+
+                        <!-- Payment Apps -->
+                        <div class="border-t border-slate-700 pt-4 mt-4">
+                            <p class="text-xs text-slate-400 mb-3 font-semibold uppercase tracking-wider">Pay via UPI Apps</p>
+                            <div class="flex gap-4 justify-center">
+                                <button onclick="selectPaymentMethod('phonepe')" class="flex flex-col items-center gap-2 transition hover:scale-110 cursor-pointer">
+                                    <div class="w-14 h-14 rounded-full bg-purple-500 flex items-center justify-center shadow-lg">
+                                        <span class="text-white font-bold text-sm">Pe</span>
+                                    </div>
+                                    <span class="text-xs text-white/80">PhonePe</span>
+                                </button>
+                                <button onclick="selectPaymentMethod('paytm')" class="flex flex-col items-center gap-2 transition hover:scale-110 cursor-pointer">
+                                    <div class="w-14 h-14 rounded-full bg-blue-500 flex items-center justify-center shadow-lg">
+                                        <span class="text-white font-bold text-sm">Pay</span>
+                                    </div>
+                                    <span class="text-xs text-white/80">Paytm</span>
+                                </button>
+                                <button onclick="selectPaymentMethod('gpay')" class="flex flex-col items-center gap-2 transition hover:scale-110 cursor-pointer">
+                                    <div class="w-14 h-14 rounded-full bg-green-500 flex items-center justify-center shadow-lg">
+                                        <span class="text-white font-bold text-sm">G</span>
+                                    </div>
+                                    <span class="text-xs text-white/80">Google Pay</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <!-- Create Wallet Card -->
+                <div class="bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-600 rounded-3xl p-8 shadow-2xl text-white relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2"></div>
+                    <div class="absolute bottom-0 left-0 w-48 h-48 bg-white/10 rounded-full blur-2xl translate-y-1/2 -translate-x-1/2"></div>
+                    
+                    <div class="relative">
+                        <div class="flex items-center gap-4 mb-6">
+                            <div class="w-16 h-16 rounded-2xl bg-white/20 flex items-center justify-center border border-white/30">
+                                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 class="text-2xl font-extrabold">Create Wallet</h3>
+                                <p class="text-sm text-white/80">Like PhonePe & Paytm</p>
+                            </div>
+                        </div>
+                        
+                        <p class="text-white/90 mb-6 text-sm leading-relaxed">
+                            Link your bank account to create a virtual wallet for seamless payments. Add money, pay for tickets, and track transactions - all in one place.
+                        </p>
+                        
+                        <a href="{{ url_for('create_wallet') }}" class="inline-flex items-center gap-2 px-6 py-4 rounded-xl bg-white text-purple-700 font-bold hover:bg-white/90 transition shadow-lg">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
+                            </svg>
+                            Create Wallet Now
+                        </a>
+                    </div>
+                </div>
+                {% endif %}
+
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
+                        <div class="flex items-center gap-2 mb-2">
+                            <svg class="w-5 h-5 {% if is_travelling %}text-amber-500{% else %}text-slate-400{% endif %}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Status</span>
+                        </div>
+                        {% if is_travelling %}
+                            <p class="text-lg font-extrabold text-amber-600">🚆 Travelling</p>
+                            <p class="text-xs text-slate-500 mt-1">Journey in progress</p>
+                        {% else %}
+                            <p class="text-lg font-extrabold text-slate-700">🏠 Not Travelling</p>
+                            <p class="text-xs text-slate-500 mt-1">Ready to board</p>
+                        {% endif %}
+                    </div>
+
+                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
+                        <div class="flex items-center gap-2 text-blue-600 mb-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Trips</span>
+                        </div>
+                        <p class="text-2xl font-extrabold text-slate-800">{{ travels|length }}</p>
+                        <p class="text-xs text-slate-500 mt-1">Total journeys</p>
+                    </div>
+
+                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
+                        <div class="flex items-center gap-2 {% if face %}text-emerald-600{% else %}text-amber-500{% endif %} mb-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.121 17.804A9 9 0 1118.88 17.8M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Face</span>
+                        </div>
+                        {% if face %}
+                            <p class="text-lg font-extrabold text-emerald-700">Registered</p>
+                            <p class="text-xs text-slate-500 mt-1">Camera verification enabled</p>
+                        {% else %}
+                            <p class="text-lg font-extrabold text-amber-600">Not Registered</p>
+                            <p class="text-xs text-slate-500 mt-1">Register at entry gate</p>
+                        {% endif %}
+                    </div>
+
+                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
+                        <div class="flex items-center gap-2 text-cyan-600 mb-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Txns</span>
+                        </div>
+                        <p class="text-2xl font-extrabold text-slate-800" id="txn-count">{{ transactions|length }}</p>
+                        <p class="text-xs text-slate-500 mt-1">Wallet transactions</p>
+                    </div>
+
+                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
+                        <div class="flex items-center gap-2 text-emerald-600 mb-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Account</span>
+                        </div>
+                        <p class="text-2xl font-extrabold text-emerald-600">Active</p>
+                        <p class="text-xs text-slate-500 mt-1">ID: #{{ user.id if user else '?' }}</p>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
+                    <div class="flex items-center justify-between mb-5">
+                        <div class="flex items-center gap-3">
+                            <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center">
+                                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-800 text-lg">How It Works</h3>
+                                <p class="text-xs text-slate-500">Quick guide to using QTICK system</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="p-4 rounded-xl bg-gradient-to-br from-cyan-50 to-blue-50 border border-cyan-100">
+                            <div class="w-10 h-10 rounded-full bg-cyan-500 flex items-center justify-center text-white font-bold mb-3">1</div>
+                            <h4 class="font-semibold text-slate-800 mb-1">Register</h4>
+                            <p class="text-xs text-slate-600">Create account with email verification and fingerprint enrollment</p>
+                        </div>
+                        <div class="p-4 rounded-xl bg-gradient-to-br from-violet-50 to-purple-50 border border-violet-100">
+                            <div class="w-10 h-10 rounded-full bg-violet-500 flex items-center justify-center text-white font-bold mb-3">2</div>
+                            <h4 class="font-semibold text-slate-800 mb-1">Recharge Wallet</h4>
+                            <p class="text-xs text-slate-600">Add money using UPI apps like PhonePe, Paytm, or Google Pay</p>
+                        </div>
+                        <div class="p-4 rounded-xl bg-gradient-to-br from-emerald-50 to-green-50 border border-emerald-100">
+                            <div class="w-10 h-10 rounded-full bg-emerald-500 flex items-center justify-center text-white font-bold mb-3">3</div>
+                            <h4 class="font-semibold text-slate-800 mb-1">Travel & Pay</h4>
+                            <p class="text-xs text-slate-600">Scan fingerprint or face at gates for automatic fare deduction</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="space-y-6">
+                <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
+                    <h3 class="font-bold text-slate-800 mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                        Profile Info
+                    </h3>
+                    <div class="space-y-3 text-sm">
+                        <div class="flex justify-between py-2 border-b border-slate-50">
+                            <span class="text-slate-500">Name</span>
+                            <span class="font-semibold text-slate-800">{{ user.name if user else '-' }}</span>
+                        </div>
+                        <div class="flex justify-between py-2 border-b border-slate-50">
+                            <span class="text-slate-500">Email</span>
+                            <span class="font-semibold text-slate-800">{{ user.email if user else '-' }}</span>
+                        </div>
+                        <div class="flex justify-between py-2 border-b border-slate-50">
+                            <span class="text-slate-500">Mobile</span>
+                            <span class="font-semibold text-slate-800">{{ user.mobile if user else '-' }}</span>
+                        </div>
+                        <div class="flex justify-between py-2">
+                            <span class="text-slate-500">User ID</span>
+                            <span class="font-mono font-semibold text-cyan-700">#{{ user.id if user else '?' }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
+                    <h3 class="font-bold text-slate-800 mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        Travel History
+                    </h3>
+                    {% if travels %}
+                        <div class="space-y-3 max-h-80 overflow-y-auto">
+                            {% for t in travels %}
+                                <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                                    <div class="flex items-center justify-between mb-1">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <span class="text-sm font-bold text-blue-700">{{ t.from_station or '?' }}</span>
+                                            <span class="text-slate-400 text-xs">→</span>
+                                            <span class="text-sm font-bold text-red-700">{{ t.to_station or '—' }}</span>
+                                        </div>
+                                        {% if t.status == 'IN_PROGRESS' %}
+                                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700 animate-pulse">TRAVELLING</span>
+                                        {% elif t.status == 'COMPLETED' %}
+                                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-700">Rs.{{ "%.0f"|format(t.fare) }}</span>
+                                        {% else %}
+                                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-600">{{ t.status }}</span>
+                                        {% endif %}
+                                    </div>
+                                    <p class="text-xs text-slate-500">
+                                        {{ t.entry_time }}
+                                        {% if t.exit_time %} → {{ t.exit_time[-8:] }}{% endif %}
+                                    </p>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <div class="text-center py-6 text-slate-400">
+                            <svg class="w-12 h-12 mx-auto mb-2 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+                            <p class="text-sm">No journeys yet</p>
+                            <p class="text-xs mt-0.5">Scan your fingerprint or face at the Entry Gate</p>
+                        </div>
+                    {% endif %}
+                </div>
+
+                <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
+                    <h3 class="font-bold text-slate-800 mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        Wallet Transactions
+                    </h3>
+                    <div id="transactions-list" class="space-y-2 max-h-64 overflow-y-auto">
+                    {% if transactions %}
+                        {% for t in transactions %}
+                            <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50">
+                                <div>
+                                    <p class="text-sm font-semibold text-slate-800">{{ t['description'] }}</p>
+                                    <p class="text-xs text-slate-500">{{ t['time'] }}</p>
+                                </div>
+                                {% if t['type'] == 'BLOCKED' %}
+                                    <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700">BLOCKED</span>
+                                {% else %}
+                                    <span class="text-sm font-bold {% if t['type'] == 'CREDIT' %}text-emerald-600{% else %}text-red-600{% endif %}">
+                                        {% if t['type'] == 'CREDIT' %}+{% endif %}Rs.{{ "%.0f"|format(t['amount']) }}
+                                    </span>
+                                {% endif %}
+                            </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="empty-txn text-center py-6 text-slate-400">
+                            <p class="text-sm">No transactions yet</p>
+                        </div>
+                    {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+
+    </div>
+
+    <script>
+        async function checkHardwareStatus() {
+            try {
+                const res = await fetch('/api/hardware/status');
+                const data = await res.json();
+                const el = document.getElementById('hw-status');
+                const dot = document.getElementById('hw-dot');
+                if (data.status === 'online') {
+                    el.textContent = 'ESP32 Online';
+                    el.className = 'text-emerald-300';
+                    dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                } else {
+                    el.textContent = 'ESP32 Offline';
+                    el.className = 'text-red-300';
+                    dot.className = 'w-2 h-2 rounded-full bg-red-400';
+                }
+            } catch (e) {}
+        }
+        setInterval(checkHardwareStatus, 5000);
+        checkHardwareStatus();
+
+        // Payment handling functions
+        let currentAmount = 0;
+        let currentPaymentMethod = null;
+
+        function initiatePayment(amount) {
+            currentAmount = amount;
+            showPaymentModal(amount);
+        }
+
+        function selectPaymentMethod(method) {
+            currentPaymentMethod = method;
+            if (currentAmount > 0) {
+                processPayment(method, currentAmount);
+            } else {
+                // If no amount selected, show default amount selection
+                showPaymentModal(150); // Default to 150 as mentioned
+            }
+        }
+
+        // Show the insufficient-funds popup whenever the balance is low (or no
+        // wallet exists yet), on every visit to this page (not just the first).
+        document.addEventListener('DOMContentLoaded', function() {
+            const insufficient = {{ insufficient_funds|default(false)|tojson }};
+            const balance = {{ wallet_balance|default(0.0)|tojson }};
+            const minBalance = {{ min_balance|default(50)|tojson }};
+
+            if (insufficient) {
+                showLowBalancePopup(balance, minBalance);
+            }
+        });
+
+        function showLowBalancePopup(balance, minBalance) {
+            const existing = document.getElementById('low-balance-popup');
+            if (existing) { existing.remove(); }
+
+            const warningModal = document.createElement('div');
+            warningModal.id = 'low-balance-popup';
+            warningModal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+            warningModal.innerHTML = `
+                <div class="bg-white rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl text-center">
+                    <div class="w-20 h-20 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-6">
+                        <svg class="w-10 h-10 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">Insufficient Funds</h3>
+                    <p class="text-slate-500 mb-4">Your wallet balance is below the minimum required amount for entry, so the gate will not open. Please recharge to continue.</p>
+                    <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
+                        <p class="font-semibold">Current Balance: &#8377;${Number(balance).toFixed(2)}</p>
+                        <p>Minimum Required: &#8377;${Number(minBalance).toFixed(2)}</p>
+                    </div>
+                    <button onclick="document.getElementById('low-balance-popup').remove()" class="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold transition">
+                        I Understand
+                    </button>
+                </div>
+            `;
+            document.body.appendChild(warningModal);
+        }
+
+        function showPaymentModal(amount) {
+            currentAmount = amount;
+            const modal = document.createElement('div');
+            modal.id = 'payment-modal';
+            modal.className = 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50';
+            modal.innerHTML = `
+                <div class="bg-white rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl">
+                    <div class="text-center mb-6">
+                        <div class="w-16 h-16 rounded-full bg-cyan-100 flex items-center justify-center mx-auto mb-4">
+                            <svg class="w-8 h-8 text-cyan-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
+                            </svg>
+                        </div>
+                        <h3 class="text-2xl font-bold text-slate-800">Recharge Wallet</h3>
+                        <p class="text-slate-500 mt-1">Amount: ₹${amount}</p>
+                    </div>
+                    
+                    <div class="space-y-3 mb-6">
+                        <p class="text-sm font-semibold text-slate-700 text-center">Select Payment Method</p>
+                        <div class="grid grid-cols-3 gap-3">
+                            <button onclick="processPayment('phonepe', ${amount})" class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-slate-200 hover:border-purple-500 hover:bg-purple-50 transition">
+                                <div class="w-10 h-10 rounded-full bg-purple-500 flex items-center justify-center">
+                                    <span class="text-white font-bold text-xs">Pe</span>
+                                </div>
+                                <span class="text-xs font-medium text-slate-700">PhonePe</span>
+                            </button>
+                            <button onclick="processPayment('paytm', ${amount})" class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-slate-200 hover:border-blue-500 hover:bg-blue-50 transition">
+                                <div class="w-10 h-10 rounded-full bg-blue-500 flex items-center justify-center">
+                                    <span class="text-white font-bold text-xs">Pay</span>
+                                </div>
+                                <span class="text-xs font-medium text-slate-700">Paytm</span>
+                            </button>
+                            <button onclick="processPayment('gpay', ${amount})" class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-slate-200 hover:border-green-500 hover:bg-green-50 transition">
+                                <div class="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center">
+                                    <span class="text-white font-bold text-xs">G</span>
+                                </div>
+                                <span class="text-xs font-medium text-slate-700">GPay</span>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <button onclick="closePaymentModal()" class="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">
+                        Cancel
+                    </button>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        function closePaymentModal() {
+            const modal = document.getElementById('payment-modal');
+            if (modal) {
+                modal.remove();
+            }
+        }
+
+        async function processPayment(method, amount) {
+            closePaymentModal();
+            
+            // Show loading state
+            const loadingModal = document.createElement('div');
+            loadingModal.id = 'loading-modal';
+            loadingModal.className = 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50';
+            loadingModal.innerHTML = `
+                <div class="bg-white rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl text-center">
+                    <div class="w-16 h-16 rounded-full bg-blue-100 flex items-center justify-center mx-auto mb-6 animate-spin">
+                        <svg class="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                        </svg>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">Processing Payment</h3>
+                    <p class="text-slate-500 mb-4">Redirecting to ${method.toUpperCase()}...</p>
+                    <div class="text-sm text-slate-400">
+                        <p>Amount: ₹${amount}</p>
+                        <p>Transaction ID: <span id="transaction-id">Generating...</span></p>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(loadingModal);
+
+            // Generate transaction ID
+            const transactionId = 'TXN' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).substring(2, 6).toUpperCase();
+            document.getElementById('transaction-id').textContent = transactionId;
+
+            // Simulate payment processing delay
+            await new Promise(resolve => setTimeout(resolve, 2000));
+
+            // Redirect to payment gateway (simulated)
+            const paymentUrls = {
+                'phonepe': 'https://phon.pe/upi/pay',
+                'paytm': 'https://paytm.com/pay', 
+                'gpay': 'https://pay.google.com'
+            };
+
+            // In production, this would redirect to actual payment gateway
+            // For testing, we'll simulate successful payment
+            loadingModal.innerHTML = `
+                <div class="bg-white rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl text-center">
+                    <div class="w-20 h-20 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-6">
+                        <svg class="w-10 h-10 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                        </svg>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">Payment Successful!</h3>
+                    <p class="text-slate-500 mb-4">Your wallet has been recharged</p>
+                    <div class="text-sm text-slate-600 bg-slate-50 rounded-xl p-4 mb-4">
+                        <p class="font-semibold">Transaction Details:</p>
+                        <p>Amount: ₹${amount}</p>
+                        <p>Transaction ID: ${transactionId}</p>
+                        <p>Payment Method: ${method.toUpperCase()}</p>
+                    </div>
+                    <button onclick="completePayment(${amount}, '${transactionId}')" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 text-white font-semibold transition">
+                        Continue to Dashboard
+                    </button>
+                </div>
+            `;
+        }
+
+        async function completePayment(amount, transactionId) {
+            // Send payment completion to server
+            try {
+                const response = await fetch('/wallet/recharge', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: `amount=${amount}&transaction_id=${transactionId}`
+                });
+                
+                if (response.ok) {
+                    // Reload page to show updated balance
+                    window.location.href = '/dashboard';
+                } else {
+                    alert('Payment processing failed. Please try again.');
+                    closePaymentModal();
+                }
+            } catch (error) {
+                console.error('Payment completion error:', error);
+                alert('Payment processing failed. Please try again.');
+                closePaymentModal();
+            }
+        }
+
+        // Auto-refresh dashboard for live travel status updates
+        let refreshInterval;
+        let lastDenialId = null;
+        let lastBlockedId = {{ blocked_max_id|default(0) }};
+        
+        function startAutoRefresh() {
+            // Refresh every 3 seconds
+            refreshInterval = setInterval(() => {
+                fetch('/dashboard', {
+                    method: 'GET',
+                    headers: {
+                        'Cache-Control': 'no-cache'
+                    }
+                })
+                .then(response => response.text())
+                .then(html => {
+                    // Parse the HTML and update only the necessary parts
+                    const parser = new DOMParser();
+                    const doc = parser.parseFromString(html, 'text/html');
+                    
+                    // Update wallet balance
+                    const newBalance = doc.getElementById('wallet-balance');
+                    if (newBalance) {
+                        const currentBalance = document.getElementById('wallet-balance');
+                        if (currentBalance && currentBalance.textContent !== newBalance.textContent) {
+                            currentBalance.textContent = newBalance.textContent;
+                        }
+                    }
+                    
+                    // Update travel status section
+                    const newActiveTravel = doc.querySelector('.bg-gradient-to-r.from-amber-500');
+                    const currentActiveTravel = document.querySelector('.bg-gradient-to-r.from-amber-500');
+                    
+                    if (newActiveTravel && !currentActiveTravel) {
+                        // New travel started - reload page to show full UI
+                        location.reload();
+                    } else if (!newActiveTravel && currentActiveTravel) {
+                        // Travel ended - reload page to remove travel UI
+                        location.reload();
+                    }
+                })
+                .catch(error => {
+                    console.error('Auto-refresh error:', error);
+                });
+                
+                // Check for recent access denials
+                checkRecentDenial();
+                // Live-update the wallet transaction list with blocked events
+                checkBlockedEvents();
+            }, 3000);
+        }
+        
+        function checkRecentDenial() {
+            fetch('/api/user/recent-denial')
+                .then(response => response.json())
+                .then(data => {
+                    // Dedupe on the notice id, not the timestamp: two denials
+                    // inside the same second share a timestamp, which made the
+                    // popup fire only the first time.
+                    if (data.has_denial && data.id !== lastDenialId) {
+                        lastDenialId = data.id;
+                        showDenialPopup(data.reason, data.message, data.timestamp);
+                    }
+                })
+                .catch(error => {
+                    console.error('Denial check error:', error);
+                });
+        }
+        
+        function checkBlockedEvents() {
+            fetch('/api/user/blocked-events')
+                .then(response => response.json())
+                .then(data => {
+                    if (!data.success) return;
+                    (data.blocked || []).forEach(b => {
+                        // Add every blocked event that is not on screen yet, so the
+                        // transaction list updates LIVE instead of after a reload.
+                        if (b.id > lastBlockedId) {
+                            lastBlockedId = b.id;
+                            addBlockedTransaction(b);
+                        }
+                    });
+                })
+                .catch(error => {
+                    console.error('Blocked events check error:', error);
+                });
+        }
+
+        function addBlockedTransaction(t) {
+            const list = document.getElementById('transactions-list');
+            if (!list) return;
+
+            // Replace the "No transactions yet" placeholder, if present.
+            const empty = list.querySelector('.empty-txn');
+            if (empty) { empty.remove(); }
+
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between p-3 rounded-xl bg-amber-50 border border-amber-100';
+
+            const info = document.createElement('div');
+            const desc = document.createElement('p');
+            desc.className = 'text-sm font-semibold text-slate-800';
+            desc.textContent = t.description || 'Entry blocked';
+            const time = document.createElement('p');
+            time.className = 'text-xs text-slate-500';
+            time.textContent = t.time || '';
+            info.appendChild(desc);
+            info.appendChild(time);
+
+            const badge = document.createElement('span');
+            badge.className = 'text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700';
+            badge.textContent = 'BLOCKED';
+
+            row.appendChild(info);
+            row.appendChild(badge);
+            list.prepend(row);
+
+            // Bump the "Txns" stat card so the count stays accurate.
+            const count = document.getElementById('txn-count');
+            if (count) {
+                const n = parseInt(count.textContent || '0', 10);
+                if (!isNaN(n)) { count.textContent = n + 1; }
+            }
+        }
+
+        function showDenialPopup(reason, message, timestamp) {
+            // Remove existing denial popup if any
+            const existingPopup = document.getElementById('denial-popup');
+            if (existingPopup) {
+                existingPopup.remove();
+            }
+
+            const stamp = timestamp ? String(timestamp).replace('T', ' ').split('.')[0] : new Date().toLocaleString();
+
+            const denialModal = document.createElement('div');
+            denialModal.id = 'denial-popup';
+            denialModal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+            denialModal.innerHTML = `
+                <div class="bg-white rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl text-center">
+                    <div class="w-20 h-20 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-6">
+                        <svg class="w-10 h-10 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">Access Denied</h3>
+                    <p class="text-slate-500 mb-4">${message}</p>
+                    <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
+                        <p class="font-semibold">Reason: ${reason}</p>
+                        <p class="mt-1 text-xs text-slate-500">Time: ${stamp}</p>
+                    </div>
+                    <button onclick="dismissDenialPopup()" class="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold transition">
+                        I Understand
+                    </button>
+                </div>
+            `;
+            document.body.appendChild(denialModal);
+        }
+
+        // Acknowledge the notice server-side so it is not re-shown on the next
+        // page load. A new denial re-raises it.
+        function dismissDenialPopup() {
+            const popup = document.getElementById('denial-popup');
+            if (popup) { popup.remove(); }
+            fetch('/api/user/clear-denial', { method: 'POST' })
+                .catch(error => console.error('Clear denial error:', error));
+        }
+        
+        function stopAutoRefresh() {
+            if (refreshInterval) {
+                clearInterval(refreshInterval);
+            }
+        }
+        
+        // Start auto-refresh when page loads
+        startAutoRefresh();
+        
+        // Stop auto-refresh when page is unloaded
+        window.addEventListener('beforeunload', stopAutoRefresh);
+    </script>
+</body>
+</html>

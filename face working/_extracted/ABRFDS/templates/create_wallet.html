@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Wallet - QTICK</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        html, body { font-family: 'Inter', sans-serif; overflow-x: hidden; }
+        body { min-height: 100vh; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+        
+        .phonepe-card {
+            background: linear-gradient(135deg, #5f259f 0%, #8b5cf6 50%, #a855f7 100%);
+            box-shadow: 0 20px 40px rgba(91, 37, 159, 0.3);
+        }
+        
+        .paytm-card {
+            background: linear-gradient(135deg, #00baf2 0%, #0078be 50%, #0056a3 100%);
+            box-shadow: 0 20px 40px rgba(0, 186, 242, 0.3);
+        }
+        
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+        
+        .input-field {
+            background: #f8fafc;
+            border: 2px solid #e2e8f0;
+            transition: all 0.3s ease;
+        }
+        
+        .input-field:focus {
+            border-color: #8b5cf6;
+            box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.1);
+            outline: none;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #5f259f 0%, #8b5cf6 100%);
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(139, 92, 246, 0.4);
+        }
+        
+        .floating-shapes {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            z-index: 0;
+            pointer-events: none;
+        }
+        
+        .shape {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.1);
+            animation: float 20s infinite ease-in-out;
+        }
+        
+        .shape:nth-child(1) {
+            width: 300px;
+            height: 300px;
+            top: -150px;
+            left: -150px;
+            animation-delay: 0s;
+        }
+        
+        .shape:nth-child(2) {
+            width: 200px;
+            height: 200px;
+            top: 50%;
+            right: -100px;
+            animation-delay: -5s;
+        }
+        
+        .shape:nth-child(3) {
+            width: 150px;
+            height: 150px;
+            bottom: -75px;
+            left: 30%;
+            animation-delay: -10s;
+        }
+        
+        @keyframes float {
+            0%, 100% { transform: translate(0, 0) rotate(0deg); }
+            25% { transform: translate(50px, 50px) rotate(90deg); }
+            50% { transform: translate(0, 100px) rotate(180deg); }
+            75% { transform: translate(-50px, 50px) rotate(270deg); }
+        }
+    </style>
+</head>
+<body class="min-h-screen py-8 px-4">
+    <div class="floating-shapes">
+        <div class="shape"></div>
+        <div class="shape"></div>
+        <div class="shape"></div>
+    </div>
+
+    <div class="relative z-10 max-w-4xl mx-auto">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white/20 backdrop-blur mb-4 border border-white/30">
+                <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
+                </svg>
+            </div>
+            <h1 class="text-3xl font-extrabold text-white mb-2">Create Wallet</h1>
+            <p class="text-white/80">Link your bank account for seamless payments</p>
+        </div>
+
+        <!-- Preview Card -->
+        <div class="max-w-md mx-auto mb-8">
+            <div class="wallet-card rounded-3xl p-8 text-white relative overflow-hidden">
+                <div class="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -translate-y-1/2 translate-x-1/2"></div>
+                <div class="absolute bottom-0 left-0 w-48 h-48 bg-white/10 rounded-full blur-2xl translate-y-1/2 -translate-x-1/2"></div>
+                
+                <div class="relative">
+                    <div class="flex items-center justify-between mb-8">
+                        <div class="flex items-center gap-4">
+                            <div class="w-14 h-14 rounded-xl bg-white/20 flex items-center justify-center border border-white/30">
+                                <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <p class="text-xs text-white/70 font-medium">QTICK</p>
+                                <p class="text-lg font-bold">Wallet</p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-xs text-white/70">Balance</p>
+                            <p class="text-2xl font-bold">₹0.00</p>
+                        </div>
+                    </div>
+                    <div class="space-y-3">
+                        <div class="flex justify-between">
+                            <span class="text-xs text-white/70">Card Holder</span>
+                            <span class="text-sm font-semibold">{{ user.name if user else 'Your Name' }}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-xs text-white/70">UPI ID</span>
+                            <span class="text-sm font-semibold">yourname@qtick</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Form Card -->
+        <div class="glass-card rounded-3xl p-8 shadow-2xl">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="mb-6 p-4 rounded-2xl text-sm flex items-center gap-3 {% if category == 'success' %}bg-emerald-50 text-emerald-800 border border-emerald-200{% elif category == 'error' %}bg-red-50 text-red-800 border border-red-200{% else %}bg-sky-50 text-sky-800 border border-sky-200{% endif %}">
+                            <span class="text-lg">{% if category == 'success' %}✅{% elif category == 'error' %}⛔{% else %}ℹ️{% endif %}</span>
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            <h2 class="text-2xl font-bold text-slate-800 mb-2">Bank Account Details</h2>
+            <p class="text-slate-500 text-sm mb-6">Enter your bank account information to create your wallet</p>
+
+            <form method="POST" class="space-y-5">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Full Name</label>
+                        <input type="text" name="full_name" required 
+                            value="{{ user.name if user else '' }}"
+                            placeholder="As per bank account"
+                            class="input-field w-full px-4 py-3 rounded-xl text-slate-800">
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Mobile Number</label>
+                        <input type="tel" name="mobile" required 
+                            value="{{ user.mobile if user else '' }}"
+                            placeholder="Linked to bank account"
+                            pattern="[0-9]{10}"
+                            class="input-field w-full px-4 py-3 rounded-xl text-slate-800">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2">UPI ID</label>
+                    <div class="relative">
+                        <input type="text" name="upi_id" required 
+                            placeholder="yourname@upi"
+                            class="input-field w-full px-4 py-3 rounded-xl text-slate-800 pr-16">
+                        <span class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 text-sm">@upi</span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-1">Create your unique UPI ID for payments</p>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2">Bank Name</label>
+                    <select name="bank_name" required class="input-field w-full px-4 py-3 rounded-xl text-slate-800">
+                        <option value="">Select your bank</option>
+                        <option value="State Bank of India">State Bank of India</option>
+                        <option value="HDFC Bank">HDFC Bank</option>
+                        <option value="ICICI Bank">ICICI Bank</option>
+                        <option value="Axis Bank">Axis Bank</option>
+                        <option value="Kotak Mahindra Bank">Kotak Mahindra Bank</option>
+                        <option value="Punjab National Bank">Punjab National Bank</option>
+                        <option value="Bank of Baroda">Bank of Baroda</option>
+                        <option value="Union Bank of India">Union Bank of India</option>
+                        <option value="Canara Bank">Canara Bank</option>
+                        <option value="Bank of Maharashtra">Bank of Maharashtra</option>
+                        <option value="Other">Other Bank</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2">Account Number</label>
+                    <input type="text" name="account_number" required 
+                        placeholder="Enter account number"
+                        pattern="[0-9]{9,18}"
+                        class="input-field w-full px-4 py-3 rounded-xl text-slate-800">
+                </div>
+
+                <div class="flex gap-4 pt-4">
+                    <a href="{{ url_for('dashboard') }}" 
+                        class="flex-1 py-4 rounded-xl border-2 border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition text-center">
+                        Cancel
+                    </a>
+                    <button type="submit" 
+                        class="flex-1 btn-primary py-4 rounded-xl text-white font-semibold">
+                        Create Wallet
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Footer -->
+        <div class="text-center mt-8 text-white/70 text-sm">
+            <p>By creating a wallet, you agree to our Terms of Service and Privacy Policy</p>
+        </div>
+    </div>
+</body>
+</html>

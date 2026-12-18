@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QTICK - Register</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        html, body { font-family: 'Inter', sans-serif; overflow-x: hidden; overflow-y: auto; }
+        body { min-height: 100vh; height: auto; }
+        .rail-gradient {
+            background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #0891b2 100%);
+        }
+    </style>
+</head>
+<body class="rail-gradient min-h-screen flex items-start sm:items-center justify-center p-4 py-8 sm:py-4">
+    <div class="w-full max-w-lg">
+        <div class="text-center mb-6">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white/10 backdrop-blur mb-3 border border-white/20">
+                <svg class="w-8 h-8 text-cyan-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/>
+                </svg>
+            </div>
+            <h1 class="text-2xl font-extrabold text-white tracking-tight">QTICK</h1>
+            <p class="text-cyan-200/80 mt-1 text-sm font-medium">"Your Fingerprint is Your Ticket."</p>
+        </div>
+
+        <div class="bg-white/95 backdrop-blur rounded-3xl shadow-2xl p-8 border border-white/30">
+            <h2 class="text-2xl font-bold text-slate-800 mb-2 text-center">Passenger Registration</h2>
+            <p class="text-center text-sm text-slate-500 mb-6">Create your account with fingerprint authentication</p>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="mb-4 p-3 rounded-xl text-sm {% if category == 'success' %}bg-emerald-50 text-emerald-700 border border-emerald-200{% elif category == 'error' %}bg-red-50 text-red-700 border border-red-200{% else %}bg-sky-50 text-sky-700 border border-sky-200{% endif %}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            <form method="POST" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Full Name</label>
+                    <input type="text" name="name" required placeholder="Shubham Patil"
+                        class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Email Address</label>
+                        <input type="email" name="email" id="email-input" required placeholder="you@example.com"
+                            pattern="[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+                            title="Enter a valid email address, e.g. name@example.com"
+                            class="w-full px-3 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800 text-sm">
+                        <p id="email-error" class="hidden mt-1.5 text-xs font-semibold text-red-600"></p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">OTP</label>
+                        <div id="otp-section">
+                            <button type="button" id="send-otp-btn" onclick="sendOTP()"
+                                class="w-full px-3 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-700 hover:to-blue-700 text-white font-semibold transition text-sm">
+                                Send OTP
+                            </button>
+                            <div id="otp-input-container" class="hidden mt-2">
+                                <input type="text" name="otp" id="otp-input" placeholder="Enter OTP" maxlength="6" inputmode="numeric"
+                                    pattern="[0-9]{6}"
+                                    class="w-full px-3 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800 text-center text-lg tracking-widest font-mono text-sm">
+                            </div>
+                            <p id="otp-status" class="hidden"></p>
+                        </div>
+                    </div>
+                </div>
+
+
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Mobile Number</label>
+                    <input type="tel" name="mobile" id="mobile-input" required placeholder="98XXXXXXXX"
+                        inputmode="numeric" maxlength="10" pattern="[6-9][0-9]{9}"
+                        title="Enter a 10 digit mobile number starting with 6, 7, 8 or 9"
+                        class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800">
+                    <p id="mobile-error" class="hidden mt-1.5 text-xs font-semibold text-red-600"></p>
+                    <p class="mt-1.5 text-xs text-slate-400">10 digits, starting with 6, 7, 8 or 9.</p>
+                </div>
+
+                <div class="p-4 rounded-xl border border-slate-200 bg-slate-50">
+                    <div class="flex items-center justify-between gap-3">
+                        <div>
+                            <label for="fingerprint_enabled" class="block text-sm font-semibold text-slate-700">Fingerprint entry &amp; exit</label>
+                            <p class="text-xs text-slate-500 mt-0.5">Turn off to test face recognition only (demo).</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="fingerprint_enabled" class="sr-only peer" checked>
+                            <input type="hidden" id="fingerprint_enabled_value" name="fingerprint_enabled" value="true">
+                            <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:bg-cyan-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+                        </label>
+                    </div>
+                </div>
+
+                <div id="fingerprint-block">
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Fingerprint <span id="fingerprint-required-mark" class="text-red-500">*</span></label>
+                    <div id="fingerprint-section" class="space-y-3">
+                        <button type="button" id="add-fingerprint-btn"
+                            class="w-full py-3.5 rounded-xl border-2 border-dashed border-cyan-300 hover:border-cyan-500 text-cyan-700 hover:text-cyan-800 font-semibold transition flex items-center justify-center gap-2 bg-cyan-50 hover:bg-cyan-100 shadow-sm hover:shadow-md">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/>
+                            </svg>
+                            <span class="text-base">+ Add Fingerprint</span>
+                        </button>
+                        <div id="fingerprint-status" class="hidden">
+                            <div class="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                                <svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                </svg>
+                                <span class="text-sm font-medium text-emerald-700">Fingerprint added successfully</span>
+                            </div>
+                        </div>
+                    </div>
+                    <input type="hidden" name="fingerprint_added" id="fingerprint_added" value="false">
+                    <input type="hidden" name="fingerprint_id" id="fingerprint_id" value="">
+                    <p id="fingerprint-optional-note" class="hidden mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Fingerprint is disabled for this registration. Entry/exit will rely on face recognition only.</p>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Face (Entry Gate Camera) <span class="text-red-500">*</span></label>
+                    <div id="face-section" class="space-y-3">
+                        <button type="button" id="add-face-btn"
+                            class="w-full py-3.5 rounded-xl border-2 border-dashed border-violet-300 hover:border-violet-500 text-violet-700 hover:text-violet-800 font-semibold transition flex items-center justify-center gap-2 bg-violet-50 hover:bg-violet-100 shadow-sm hover:shadow-md">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.121 17.804A9 9 0 1118.88 17.8M15 11a3 3 0 11-6 0 3 3 0 016 0zm6 2a9 9 0 01-9 9m0 0a9 9 0 01-9-9m9 9v-2"/>
+                            </svg>
+                            <span class="text-base">+ Register Face (Live Auto Capture)</span>
+                        </button>
+                        <p class="text-xs text-slate-500">Camera IP is auto-detected (default: 10.41.141.231). Live preview uses real face detection; green box + 2 seconds still = auto capture & save.</p>
+
+                        <div id="face-preview-wrap">
+                            <div id="face-preview-box" class="relative rounded-2xl border-4 border-red-400 bg-slate-900 overflow-hidden shadow-inner transition-all duration-300" style="aspect-ratio: 4 / 3;">
+                                <img id="face-preview-img" alt="Face camera preview" class="w-full h-full object-cover hidden" crossorigin="anonymous" />
+                                <canvas id="face-preview-overlay" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+                                <div id="face-preview-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300 p-4 text-center">
+                                    <svg class="w-10 h-10 mb-2 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                                    <div class="text-sm font-semibold">Waiting for ENTRY ESP32-CAM live preview...</div>
+                                    <div class="text-xs text-slate-400 mt-1">Make sure camera is powered, on WiFi, and registered</div>
+                                </div>
+                                <div id="face-preview-badge" class="absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-red-600 text-white shadow">NOT READY</div>
+                            </div>
+                            <p id="face-preview-msg" class="mt-2 text-xs font-semibold text-red-600">Waiting for face position validation...</p>
+                            <p id="face-timer" class="text-xs mt-1 font-semibold text-slate-600"></p>
+                            <p id="face-camera-url" class="text-[11px] mt-1 text-slate-500"></p>
+                            <div class="mt-2 flex gap-2 items-center">
+                                <input id="face-camera-ip" type="text" placeholder="ESP32-CAM IP (e.g. 10.41.141.50)" class="flex-1 px-2 py-1.5 text-xs border border-slate-300 rounded-lg" />
+                                <button type="button" id="face-camera-use-ip" class="px-3 py-1.5 text-xs rounded-lg bg-slate-700 text-white font-semibold">Use IP</button>
+                            </div>
+                        </div>
+
+                        <div id="face-status" class="hidden"></div>
+                    </div>
+                    <input type="hidden" name="face_added" id="face_added" value="false">
+                </div>
+
+                <button type="submit" id="create-account-btn" disabled
+                    class="w-full py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white font-semibold shadow-lg shadow-cyan-500/30 transition transform hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none">
+                    Create Account
+                </button>
+            </form>
+
+            <div class="mt-6 pt-5 border-t border-slate-100 text-center">
+                <p class="text-sm text-slate-600">
+                    Already registered?
+                    <a href="{{ url_for('login') }}" class="font-semibold text-cyan-600 hover:text-cyan-700 hover:underline">Sign In</a>
+                </p>
+            </div>
+        </div>
+
+
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const addFingerprintBtn = document.getElementById('add-fingerprint-btn');
+            const fingerprintStatus = document.getElementById('fingerprint-status');
+            const createAccountBtn = document.getElementById('create-account-btn');
+            const fingerprintAddedInput = document.getElementById('fingerprint_added');
+            const fingerprintIdInput = document.getElementById('fingerprint_id');
+            const addFaceBtn = document.getElementById('add-face-btn');
+            const faceStatus = document.getElementById('face-status');
+            const faceAddedInput = document.getElementById('face_added');
+            const fingerprintEnabledInput = document.getElementById('fingerprint_enabled');
+            const fingerprintEnabledValue = document.getElementById('fingerprint_enabled_value');
+            const fingerprintBlock = document.getElementById('fingerprint-block');
+            const fingerprintOptionalNote = document.getElementById('fingerprint-optional-note');
+            const fingerprintRequiredMark = document.getElementById('fingerprint-required-mark');
+                        // Only initialize fingerprint functionality if we're on the main registration form
+            if (addFingerprintBtn && createAccountBtn) {
+                let fingerprintAdded = false;
+                let fingerprintId = null;
+                let fingerprintEnrollmentToken = null;
+                let faceEnrollmentToken = null;
+                let faceAdded = false;
+
+                function fingerprintRequired() {
+                    return !fingerprintEnabledInput || fingerprintEnabledInput.checked;
+                }
+
+                function applyFingerprintToggle() {
+                    const required = fingerprintRequired();
+                    if (fingerprintEnabledValue) {
+                        fingerprintEnabledValue.value = required ? 'true' : 'false';
+                    }
+                    if (fingerprintBlock) {
+                        fingerprintBlock.classList.toggle('opacity-60', !required);
+                    }
+                    if (fingerprintOptionalNote) {
+                        fingerprintOptionalNote.classList.toggle('hidden', required);
+                    }
+                    if (fingerprintRequiredMark) {
+                        fingerprintRequiredMark.classList.toggle('hidden', !required);
+                    }
+                    addFingerprintBtn.disabled = !required;
+                    addFingerprintBtn.classList.toggle('pointer-events-none', !required);
+                    addFingerprintBtn.classList.toggle('cursor-not-allowed', !required);
+                    if (!required) {
+                        fingerprintAdded = false;
+                        fingerprintId = null;
+                        fingerprintEnrollmentToken = null;
+                        fingerprintAddedInput.value = 'false';
+                        fingerprintIdInput.value = '';
+                        fingerprintStatus.classList.add('hidden');
+                        addFingerprintBtn.classList.remove('hidden');
+                        addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                    }
+                    updateCreateAccountState();
+                }
+
+                function updateCreateAccountState() {
+                    const fpOk = !fingerprintRequired() || fingerprintAddedInput.value === 'true';
+                    const faceOk = faceAddedInput && faceAddedInput.value === 'true';
+                    createAccountBtn.disabled = !(fpOk && faceOk);
+                    createAccountBtn.classList.toggle('opacity-50', !(fpOk && faceOk));
+                    createAccountBtn.classList.toggle('cursor-not-allowed', !(fpOk && faceOk));
+                }
+
+                if (fingerprintEnabledInput) {
+                    fingerprintEnabledInput.addEventListener('change', applyFingerprintToggle);
+                }
+                applyFingerprintToggle();
+
+                // Hardware fingerprint enrollment
+                addFingerprintBtn.addEventListener('click', async function() {
+                    console.log('Add Fingerprint button clicked');
+                    await startHardwareEnrollment();
+                });
+
+                async function startHardwareEnrollment() {
+                    const email = document.getElementById('email-input').value;
+                    
+                    console.log('Starting hardware enrollment for email:', email);
+                    
+                    if (!email) {
+                        alert('Please enter your email address first');
+                        return;
+                    }
+                    
+                    addFingerprintBtn.innerHTML = `
+                        <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        Requesting hardware...
+                    `;
+                    addFingerprintBtn.disabled = true;
+                    
+                    try {
+                        console.log('Sending enrollment request to backend...');
+                        // Request backend to prepare for enrollment
+                        console.log('DEBUG: Sending enrollment request to backend with email:', email);
+                        const response = await fetch('/api/hardware/enroll_request', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json'
+                            },
+                            body: JSON.stringify({ email: email })
+                        });
+                        
+                        console.log('DEBUG: Backend response status:', response.status);
+                        const data = await response.json();
+                        console.log('DEBUG: Backend response data:', data);
+                        
+                        if (data.status === 'success') {
+                            fingerprintEnrollmentToken = data.enrollment_token || null;
+                            // Show waiting for finger message
+                            addFingerprintBtn.classList.add('hidden');
+                            fingerprintStatus.innerHTML = `
+                                <div class="flex items-center gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200">
+                                    <svg class="w-5 h-5 text-amber-600 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    <div>
+                                        <span class="text-sm font-medium text-amber-700">Place finger on sensor</span>
+                                        <span class="text-xs text-amber-600 block">Waiting for ESP8266...</span>
+                                    </div>
+                                </div>
+                            `;
+                            fingerprintStatus.classList.remove('hidden');
+                            
+                            // Poll for enrollment completion
+                            await pollEnrollmentCompletion();
+                        } else if (data.status === 'user_exists') {
+                            // User already exists - redirect to dashboard
+                            console.log('DEBUG: User already exists, redirecting to dashboard');
+                            fingerprintStatus.innerHTML = `
+                                <div class="flex items-center gap-2 p-3 rounded-xl bg-green-50 border border-green-200">
+                                    <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                    </svg>
+                                    <div>
+                                        <span class="text-sm font-bold text-green-700">Account Found</span>
+                                        <span class="text-xs text-green-600 block">Redirecting to dashboard...</span>
+                                    </div>
+                                </div>
+                            `;
+                            fingerprintStatus.classList.remove('hidden');
+                            
+                            // Store user info in session storage
+                            sessionStorage.setItem('user_id', data.user_id);
+                            sessionStorage.setItem('user_name', data.user_name);
+                            sessionStorage.setItem('user_email', data.email);
+                            
+                            // Redirect to dashboard after 1.5 seconds
+                            setTimeout(() => {
+                                window.location.href = '/dashboard';
+                            }, 1500);
+                        } else {
+                            throw new Error(data.message || 'Failed to start enrollment');
+                        }
+                    } catch (error) {
+                        console.error('DEBUG: Enrollment error:', error);
+                        console.error('DEBUG: Error details:', error.message);
+                        // Show specific error based on error type
+                        let errorMessage = 'Hardware not responding. Please check ESP8266 connection.';
+                        if (error.message.includes('Failed to fetch')) {
+                            errorMessage = 'Backend server not reachable. Please check if Flask is running.';
+                        } else if (error.message.includes('Email is required')) {
+                            errorMessage = 'Email is required for fingerprint registration.';
+                        } else if (error.message.includes('Invalid email format')) {
+                            errorMessage = 'Invalid email format. Please enter a valid email.';
+                        } else if (error.message.includes('already has a registered fingerprint') || error.message.includes('Fingerprint already exists')) {
+                            errorMessage = 'Fingerprint already exists - Please try with a new user or contact admin to reset';
+                        } else if (error.message.includes('already registered to another user')) {
+                            errorMessage = 'This fingerprint is already registered to another user. Please use a different fingerprint.';
+                        } else if (error.message.includes('Pending enrollment already in progress')) {
+                            errorMessage = 'Another enrollment is already in progress. Please wait.';
+                        }
+                        
+                        fingerprintStatus.innerHTML = `
+                            <div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200">
+                                <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                                <div>
+                                    <span class="text-sm font-bold text-red-700">Enrollment Failed</span>
+                                    <span class="text-xs text-red-600 block">${errorMessage}</span>
+                                </div>
+                            </div>
+                        `;
+                        fingerprintStatus.classList.remove('hidden');
+                        addFingerprintBtn.classList.remove('hidden');
+                        addFingerprintBtn.disabled = false;
+                        addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                        return;
+                    }
+                }
+
+                async function pollEnrollmentCompletion() {
+                    const maxAttempts = 60; // 2 minutes timeout
+                    let attempts = 0;
+                    
+                    while (attempts < maxAttempts) {
+                        try {
+                            const statusUrl = fingerprintEnrollmentToken
+                                ? '/api/hardware/check_enrollment_status?enrollment_token=' + encodeURIComponent(fingerprintEnrollmentToken)
+                                : '/api/hardware/check_enrollment_status';
+                            const response = await fetch(statusUrl);
+                            const data = await response.json();
+
+                            console.log('Enrollment status check:', data);
+
+                            if (data.status === 'error' && data.message) {
+                                throw new Error(data.message);
+                            }
+
+                            if (!data.enrollment_active) {
+                                // Enrollment completed - get fingerprint ID from backend
+                                const resultUrl = fingerprintEnrollmentToken
+                                    ? '/api/hardware/get_enrollment_result?enrollment_token=' + encodeURIComponent(fingerprintEnrollmentToken)
+                                    : '/api/hardware/get_enrollment_result';
+                                const completeResponse = await fetch(resultUrl, {
+                                    method: 'GET',
+                                    headers: {
+                                        'Content-Type': 'application/json',
+                                        'Accept': 'application/json'
+                                    }
+                                });
+                                
+                                const completeData = await completeResponse.json();
+                                console.log('Enrollment result:', completeData);
+                                
+                                if (completeData.success === true || completeData.status === 'success') {
+                                    fingerprintId = completeData.fingerprint_id;
+                                    fingerprintAdded = true;
+                                    fingerprintEnrollmentToken = null;
+                                    
+                                    fingerprintStatus.innerHTML = `
+                                        <div class="flex items-center gap-2 p-3 rounded-xl bg-green-50 border border-green-200">
+                                            <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                            </svg>
+                                            <div>
+                                                <span class="text-sm font-bold text-green-700">✓ Registration Successful</span>
+                                                <span class="text-xs text-green-600 block">Fingerprint ID: ${fingerprintId}</span>
+                                            </div>
+                                        </div>
+                                    `;
+                                    fingerprintStatus.classList.remove('hidden');
+                                    fingerprintAddedInput.value = 'true';
+                                    fingerprintIdInput.value = fingerprintId;
+                                    updateCreateAccountState();
+                                    fingerprintEnrollmentToken = null;
+                                    return;
+                                } else if (completeData.error === 'duplicate_fingerprint' || String(completeData.message || '').toLowerCase().includes('already registered')) {
+                                    // Handle duplicate fingerprint case
+                                    fingerprintStatus.innerHTML = `
+                                        <div class="flex items-center gap-2 p-3 rounded-xl bg-orange-50 border border-orange-200">
+                                            <svg class="w-5 h-5 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                                            </svg>
+                                            <div>
+                                                <span class="text-sm font-bold text-orange-700">Fingerprint Already Exists</span>
+                                                <span class="text-xs text-orange-600 block">This fingerprint is already registered</span>
+                                            </div>
+                                        </div>
+                                    `;
+                                    fingerprintStatus.classList.remove('hidden');
+                                    fingerprintEnrollmentToken = null;
+                                    addFingerprintBtn.classList.remove('hidden');
+                                    addFingerprintBtn.disabled = false;
+                                    addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                                    return;
+                                } else {
+                                    // Handle other error cases
+                                    fingerprintStatus.innerHTML = `
+                                        <div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200">
+                                            <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                            </svg>
+                                            <div>
+                                                <span class="text-sm font-bold text-red-700">Registration Failed</span>
+                                                <span class="text-xs text-red-600 block">${completeData.message || 'Please try again'}</span>
+                                            </div>
+                                        </div>
+                                    `;
+                                    fingerprintStatus.classList.remove('hidden');
+                                    addFingerprintBtn.classList.remove('hidden');
+                                    addFingerprintBtn.disabled = false;
+                                    addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                                    return;
+                                }
+                            }
+                            
+                            attempts++;
+                            await new Promise(resolve => setTimeout(resolve, 2000));
+                        } catch (error) {
+                            console.error('Polling error:', error);
+                            attempts++;
+                            await new Promise(resolve => setTimeout(resolve, 2000));
+                        }
+                    }
+                    
+                    // Timeout - show error instead of simulation
+                    fingerprintStatus.innerHTML = `
+                        <div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200">
+                            <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            <div>
+                                <span class="text-sm font-bold text-red-700">Enrollment Timeout</span>
+                                <span class="text-xs text-red-600 block">ESP8266 did not respond. Please check hardware connection.</span>
+                            </div>
+                        </div>
+                    `;
+                    fingerprintStatus.classList.remove('hidden');
+                    addFingerprintBtn.classList.remove('hidden');
+                    addFingerprintBtn.disabled = false;
+                    addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                    return;
+                }
+
+                // ---------------- FACE ENROLLMENT (LIVE ESP32-CAM + REAL DETECTION) ----------------
+                let facePreviewTimer = null;
+                let faceStreamReady = false;
+                let faceCameraConfig = {stream_url: null, capture_url: null, device_id: null, ip_address: null};
+                const DEFAULT_FACE_CAM_IP = '10.41.141.231';
+                let faceEnrollActive = false;
+                let faceStableSince = null;
+                let faceLastFrameB64 = null;
+                let faceAutoCaptureInProgress = false;
+                const FACE_STABLE_MS = 2000;
+
+                function stopFacePreviewPolling() { if (facePreviewTimer) { clearInterval(facePreviewTimer); facePreviewTimer = null; } }
+
+                async function loadFaceCameraConfig() {
+                    try {
+                        const savedIp = (localStorage.getItem('face_cam_ip') || '').trim();
+                        const res = await fetch('/api/face/camera_config?gate_type=ENTRY');
+                        faceCameraConfig = await res.json();
+                        if ((!faceCameraConfig.ready || !faceCameraConfig.capture_url) && savedIp) {
+                            faceCameraConfig = {ready:true, ip_address:savedIp, stream_url:'http://'+savedIp+'/stream', capture_url:'http://'+savedIp+'/capture', device_id:'ESP32CAM-ENTRY-MANUAL'};
+                        }
+                        if ((!faceCameraConfig.ready || !faceCameraConfig.capture_url) && DEFAULT_FACE_CAM_IP) {
+                            faceCameraConfig = {ready:true, ip_address:DEFAULT_FACE_CAM_IP, stream_url:'http://'+DEFAULT_FACE_CAM_IP+'/stream', capture_url:'http://'+DEFAULT_FACE_CAM_IP+'/capture', device_id:'ESP32CAM-ENTRY-DEFAULT'};
+                        }
+                        const urlText = document.getElementById('face-camera-url');
+                        if (urlText) urlText.textContent = faceCameraConfig.ready ? ('Camera: ' + (faceCameraConfig.ip_address || '') + ' (auto)') : 'Camera not detected. Manual IP field is available below.';
+                        const badge = document.getElementById('face-preview-badge');
+                        if (badge) { badge.textContent = faceCameraConfig.ready ? 'LIVE READY' : 'WAITING CAM'; badge.className = 'text-[10px] px-2 py-1 rounded-full ' + (faceCameraConfig.ready ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-700'); }
+                        const ipInp = document.getElementById('face-camera-ip'); if (ipInp && !ipInp.value && faceCameraConfig.ip_address) ipInp.value = faceCameraConfig.ip_address;
+                        return faceCameraConfig;
+                    } catch (e) {
+                        const savedIp = (localStorage.getItem('face_cam_ip') || '').trim();
+                        const ip = savedIp || DEFAULT_FACE_CAM_IP;
+                        if (ip) { faceCameraConfig = {ready:true, ip_address:ip, stream_url:'http://'+ip+'/stream', capture_url:'http://'+ip+'/capture', device_id:'ESP32CAM-ENTRY-DEFAULT'}; const ipInp=document.getElementById('face-camera-ip'); if(ipInp && !ipInp.value) ipInp.value=ip; return faceCameraConfig; }
+                        return {ready:false};
+                    }
+                }
+
+                function drawFaceBox(analysis) {
+                    const img = document.getElementById('face-preview-img');
+                    const canvas = document.getElementById('face-preview-overlay');
+                    if (!img || !canvas) return;
+                    const w = img.clientWidth || 320; const h = img.clientHeight || 240;
+                    canvas.width = w; canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.clearRect(0,0,w,h);
+                    const box = analysis && analysis.box;
+                    const fw = (analysis && analysis.frame_width) || img.naturalWidth || w;
+                    const fh = (analysis && analysis.frame_height) || img.naturalHeight || h;
+                    if (!box) return;
+                    const sx = w / fw, sy = h / fh;
+                    const x = box.x * sx, y = box.y * sy, bw = box.w * sx, bh = box.h * sy;
+                    ctx.lineWidth = 3; ctx.strokeStyle = analysis.ok ? '#16a34a' : '#dc2626';
+                    ctx.strokeRect(x, y, bw, bh);
+                    const c = Math.min(18, bw/4, bh/4); ctx.lineWidth = 4; ctx.beginPath();
+                    ctx.moveTo(x, y+c); ctx.lineTo(x, y); ctx.lineTo(x+c, y);
+                    ctx.moveTo(x+bw-c, y); ctx.lineTo(x+bw, y); ctx.lineTo(x+bw, y+c);
+                    ctx.moveTo(x, y+bh-c); ctx.lineTo(x, y+bh); ctx.lineTo(x+c, y+bh);
+                    ctx.moveTo(x+bw-c, y+bh); ctx.lineTo(x+bw, y+bh); ctx.lineTo(x+bw, y+bh-c);
+                    ctx.stroke();
+                    ctx.fillStyle = analysis.ok ? '#16a34a' : '#dc2626';
+                    ctx.font = 'bold 13px sans-serif';
+                    ctx.fillText(analysis.ok ? 'FACE OK' : 'ADJUST FACE', Math.max(4,x), Math.max(14, y-6));
+                }
+
+                function setFacePreview(ok, message, imgSrc, analysis) {
+                    const box = document.getElementById('face-preview-box');
+                    const img = document.getElementById('face-preview-img');
+                    const placeholder = document.getElementById('face-preview-placeholder');
+                    const msg = document.getElementById('face-preview-msg');
+                    const timer = document.getElementById('face-timer');
+                    const badge = document.getElementById('face-preview-badge');
+                    if (!box) return;
+                    box.style.border = ok ? '3px solid #16a34a' : '3px solid #dc2626';
+                    box.style.boxShadow = ok ? '0 0 0 3px rgba(22,163,74,0.15)' : '0 0 0 3px rgba(220,38,38,0.12)';
+                    if (msg) { msg.textContent = message || ''; msg.className = 'mt-2 text-xs font-semibold ' + (ok ? 'text-green-700' : 'text-red-600'); }
+                    if (badge) { badge.textContent = ok ? 'FACE OK' : (faceEnrollActive ? 'DETECTING' : 'LIVE'); badge.className = 'text-[10px] px-2 py-1 rounded-full font-bold ' + (ok ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-700'); }
+                    if (imgSrc && img) {
+                        const src = imgSrc.startsWith('data:') ? imgSrc : ('data:image/jpeg;base64,' + imgSrc);
+                        img.onload = () => drawFaceBox(analysis || {});
+                        img.src = src;
+                        img.classList.remove('hidden');
+                        if (placeholder) placeholder.classList.add('hidden');
+                        faceStreamReady = true;
+                    } else {
+                        drawFaceBox(analysis || {});
+                        if (!faceStreamReady && placeholder) placeholder.classList.remove('hidden');
+                    }
+                    if (timer) {
+                        if (faceStableSince && ok && faceEnrollActive) {
+                            const sec = Math.max(0, ((FACE_STABLE_MS - (Date.now() - faceStableSince))/1000)).toFixed(1);
+                            timer.textContent = 'Hold still: ' + sec + 's (auto-capture after 2s)';
+                            timer.className = 'text-xs mt-1 font-bold text-green-700';
+                        } else if (faceEnrollActive) {
+                            timer.textContent = 'Waiting for one clear centered face...';
+                            timer.className = 'text-xs mt-1 font-semibold text-slate-600';
+                        } else {
+                            timer.textContent = '';
+                        }
+                    }
+                }
+
+                async function fetchLiveFrame() {
+                    const params = new URLSearchParams();
+                    if (faceCameraConfig.capture_url) params.set('capture_url', faceCameraConfig.capture_url);
+                    if (faceCameraConfig.device_id) params.set('device_id', faceCameraConfig.device_id);
+                    const res = await fetch('/api/face/live_frame?' + params.toString());
+                    const data = await res.json();
+                    if (data.status !== 'success' || !data.image_base64) throw new Error(data.message || 'No frame from camera');
+                    return data.image_base64;
+                }
+
+                async function analyzeLiveFrame(b64) {
+                    const res = await fetch('/api/face/analyze_frame', {
+                        method: 'POST', headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({image_base64: b64, device_id: faceCameraConfig.device_id || 'BROWSER'})
+                    });
+                    return await res.json();
+                }
+
+                async function autoCaptureAndEnroll() {
+                    if (faceAutoCaptureInProgress || !faceEnrollActive) return;
+                    faceAutoCaptureInProgress = true;
+                    stopFacePreviewPolling();
+                    setFacePreview(true, 'Face stable for 2 seconds. Capturing and saving...', faceLastFrameB64, {ok:true, box:null, frame_width:0, frame_height:0});
+                    const timer = document.getElementById('face-timer');
+                    if (timer) { timer.textContent = 'Capturing high-quality face frame...'; timer.className = 'text-xs mt-1 font-bold text-green-700'; }
+
+                    // Use 1 best stable frame (smaller payload = more reliable on local WiFi)
+                    let captureFrame = faceLastFrameB64;
+                    try { captureFrame = await fetchLiveFrame(); } catch(e) { /* use last stable frame */ }
+                    if (!captureFrame) {
+                        faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
+                        setFacePreview(false, 'Could not capture frame. Check camera.', null, null);
+                        startFacePreviewPolling(); return;
+                    }
+
+                    try {
+                        const controller = new AbortController();
+                        const timeoutId = setTimeout(() => controller.abort(), 30000);
+                        const enrollEmail = (document.getElementById('email-input')?.value || '').trim().toLowerCase();
+                        const res = await fetch('/api/face/enroll_capture', {
+                            method: 'POST', headers: {'Content-Type':'application/json'},
+                            body: JSON.stringify({email: enrollEmail, enrollment_token: faceEnrollmentToken, image_base64: captureFrame, device_id: faceCameraConfig.device_id || 'ESP32CAM-ENTRY-BROWSER'}),
+                            signal: controller.signal
+                        });
+                        clearTimeout(timeoutId);
+                        const raw = await res.text();
+                        let data = {};
+                        try { data = JSON.parse(raw); } catch(e) { data = {status:'error', message: 'Server returned invalid response. Make sure Flask server is running.'}; }
+                        if (res.ok && (data.status === 'success' || data.success)) {
+                            let stored = false;
+                            try {
+                                const sres = await fetch('/api/face/status_by_email', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email: enrollEmail})});
+                                const sdata = await sres.json();
+                                stored = !!sdata.enrolled;
+                            } catch(e) { stored = false; }
+                            if (!stored) {
+                                faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
+                                setFacePreview(false, 'Captured but DB save not confirmed. Please retry.', faceLastFrameB64, null);
+                                faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face not saved to DB</span><span class="text-xs text-red-600 block">Server did not confirm DB save. Restart Flask server and retry.</span></div></div>';
+                                faceStatus.classList.remove('hidden');
+                                startFacePreviewPolling();
+                                return;
+                            }
+                            faceEnrollActive = false; faceAdded = true; faceAddedInput.value = 'true'; faceEnrollmentToken = null;
+                            addFaceBtn.classList.add('hidden');
+                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-green-50 border border-green-200"><div><span class="text-sm font-bold text-green-700">Face Registered Successfully</span><span class="text-xs text-green-600 block">' + (data.message || 'Face saved to central database.') + '</span></div></div>';
+                            faceStatus.classList.remove('hidden');
+                            setFacePreview(true, 'Face registered and saved to database.', faceLastFrameB64, null);
+                            if (timer) { timer.textContent = 'Completed'; timer.className='text-xs mt-1 font-bold text-green-700'; }
+                            updateCreateAccountState();
+                        } else {
+                            faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
+                            setFacePreview(false, data.message || 'Face capture failed. Hold still and try again.', faceLastFrameB64, null);
+                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face not accepted</span><span class="text-xs text-red-600 block">' + (data.message || 'Try again.') + '</span></div></div>';
+                            faceStatus.classList.remove('hidden');
+                            startFacePreviewPolling();
+                        }
+                    } catch (e) {
+                        faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
+                        const em = (e && e.name === 'AbortError') ? 'Server timeout while saving face. Check Flask server.' : ((e && e.message) ? e.message : 'Network/server error while saving face.');
+                        setFacePreview(false, 'Save failed: ' + em, faceLastFrameB64, null);
+                        faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face not saved</span><span class="text-xs text-red-600 block">' + em + '. Open this page from Flask server URL (http://10.41.141.37:5000), not local file. Also restart Flask after code update.</span></div></div>';
+                        faceStatus.classList.remove('hidden');
+                        startFacePreviewPolling();
+                    }
+                }
+
+                async function pollFacePreviewOnce() {
+                    if (!faceEnrollActive || faceAutoCaptureInProgress) return;
+                    try {
+                        const b64 = await fetchLiveFrame();
+                        faceLastFrameB64 = b64;
+                        const analysis = await analyzeLiveFrame(b64);
+                        const ok = !!analysis.ok;
+                        const msg = analysis.message || (ok ? 'Face detected' : 'Face not ready');
+                        if (ok) { if (!faceStableSince) faceStableSince = Date.now(); }
+                        else { faceStableSince = null; }
+                        setFacePreview(ok, msg, b64, analysis);
+                        if (ok && faceStableSince && (Date.now() - faceStableSince >= FACE_STABLE_MS)) {
+                            await autoCaptureAndEnroll();
+                        }
+                    } catch (e) {
+                        faceStableSince = null;
+                        const em = (e && e.message) ? e.message : 'Cannot read live camera frame.';
+                        setFacePreview(false, em, null, null);
+                        const timer = document.getElementById('face-timer');
+                        if (timer) {
+                            timer.textContent = em.includes('Cannot reach camera') ? 'Camera not reachable. Check ESP32-CAM power/WiFi/IP.' : 'Preview error. Check server/camera.';
+                            timer.className='text-xs mt-1 font-semibold text-red-700';
+                        }
+                    }
+                }
+
+                function startFacePreviewPolling() {
+                    stopFacePreviewPolling();
+                    const box = document.getElementById('face-preview-box');
+                    if (box) box.classList.remove('hidden');
+                    pollFacePreviewOnce();
+                    facePreviewTimer = setInterval(pollFacePreviewOnce, 700);
+                }
+
+                async function startFaceEnrollment() {
+                    const email = document.getElementById('email-input').value;
+                    if (!email) { alert('Please enter your email address first'); return; }
+                    addFaceBtn.disabled = true;
+                    addFaceBtn.innerHTML = '<svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg> Starting live camera...';
+                    try {
+                        const cfg = await loadFaceCameraConfig();
+                        if (!cfg.ready) {
+                            // still try; maybe user gave local IP? show message
+                        }
+                        const response = await fetch('/api/face/enroll_request', {
+                            method: 'POST', headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+                            body: JSON.stringify({ email: email })
+                        });
+                        const data = await response.json();
+                        if (data.status === 'success') {
+                            faceEnrollmentToken = data.enrollment_token || null;
+                            faceEnrollActive = true; faceStableSince = null; faceLastFrameB64 = null; faceAutoCaptureInProgress = false;
+                            addFaceBtn.classList.add('hidden');
+                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200"><div><span class="text-sm font-medium text-amber-700">Live camera active. Look at ENTRY camera.</span><span class="text-xs text-amber-600 block">Keep one face centered. Green box = good. Auto-capture after 2 seconds stable.</span></div></div>';
+                            faceStatus.classList.remove('hidden');
+                            startFacePreviewPolling();
+                        } else {
+                            throw new Error(data.message || 'Failed to start face enrollment');
+                        }
+                    } catch (error) {
+                        faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face Enrollment Failed</span><span class="text-xs text-red-600 block">' + (error.message || 'Check server/camera.') + '</span></div></div>';
+                        faceStatus.classList.remove('hidden');
+                        addFaceBtn.classList.remove('hidden'); addFaceBtn.disabled = false; addFaceBtn.innerHTML = '+ Register Face (Live Auto Capture)';
+                    }
+                }
+
+                if (addFaceBtn) {
+                    addFaceBtn.disabled = false; // allow click; handler validates email/server state
+                    addFaceBtn.addEventListener('click', async function() { await startFaceEnrollment(); });
+                }
+                const useIpBtn = document.getElementById('face-camera-use-ip');
+                if (useIpBtn) {
+                    useIpBtn.addEventListener('click', async function() {
+                        const ip = (document.getElementById('face-camera-ip')?.value || '').trim();
+                        if (!ip) { alert('Enter ESP32-CAM IP first (from Serial Monitor).'); return; }
+                        faceCameraConfig = {ready:true, ip_address: ip, stream_url: 'http://' + ip + '/stream', capture_url: 'http://' + ip + '/capture', device_id: 'ESP32CAM-ENTRY-MANUAL'};
+                        localStorage.setItem('face_cam_ip', ip);
+                        try { await fetch('/api/face/camera_ip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ip_address: ip})}); } catch(e) {}
+                        const urlText = document.getElementById('face-camera-url');
+                        if (urlText) urlText.textContent = 'Camera set manually: ' + ip;
+                        setFacePreview(false, 'Manual camera IP set. Loading live preview...', null, null);
+                        try { const b64 = await fetchLiveFrame(); faceLastFrameB64=b64; const analysis = await analyzeLiveFrame(b64); setFacePreview(!!analysis.ok,(analysis.message||'Live preview'),b64,analysis); } catch(e) { setFacePreview(false, (e&&e.message)?e.message:'Cannot read camera frame', null, null); }
+                    });
+                }
+                const savedIp = localStorage.getItem('face_cam_ip');
+                if (savedIp && document.getElementById('face-camera-ip')) {
+                    document.getElementById('face-camera-ip').value = savedIp;
+                }
+
+                // Load camera config on page load so preview box can show readiness
+                loadFaceCameraConfig().then(async (cfg) => {
+                    const savedIp = (localStorage.getItem('face_cam_ip') || '').trim();
+                    if (savedIp) { try { await fetch('/api/face/camera_ip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ip_address: savedIp})}); } catch(e) {} }
+                    else if (cfg && cfg.ip_address) { localStorage.setItem('face_cam_ip', cfg.ip_address); const inp=document.getElementById('face-camera-ip'); if(inp && !inp.value) inp.value=cfg.ip_address; }
+                });
+                // passive preview when not enrolling (show live frames in preview section)
+                setInterval(async () => {
+                    if (faceEnrollActive || faceAutoCaptureInProgress) return;
+                    if (!faceCameraConfig.ready) { await loadFaceCameraConfig(); if (!faceCameraConfig.ready) return; }
+                    try {
+                        const b64 = await fetchLiveFrame();
+                        faceLastFrameB64 = b64;
+                        const analysis = await analyzeLiveFrame(b64);
+                        // show preview but do not auto-capture unless enrollment active
+                        setFacePreview(!!analysis.ok, (analysis.message || 'Live camera preview') + ' (Click Register Face to auto-capture)', b64, analysis);
+                        const urlText = document.getElementById('face-camera-url');
+                        if (urlText && faceCameraConfig && faceCameraConfig.ip_address) urlText.textContent = 'Camera: ' + faceCameraConfig.ip_address + ' (live)';
+                    } catch (e) {
+                        // show camera issue in preview area for visibility
+                        const msg = (e && e.message) ? e.message : 'Cannot read live camera frame.';
+                        const m = document.getElementById('face-preview-msg');
+                        if (m && !faceEnrollActive) { m.textContent = msg; m.className = 'mt-2 text-xs font-semibold text-red-600'; }
+                        const timer = document.getElementById('face-timer');
+                        if (timer && !faceEnrollActive) { timer.textContent = 'Auto camera config active. If IP changed, enter new IP and click Use IP.'; timer.className='text-xs mt-1 font-semibold text-slate-600'; }
+                    }
+                }, 1500);
+
+                // Simulation mode for presentation when hardware is not available
+                async function simulateFingerprintEnrollment() {
+                    addFingerprintBtn.innerHTML = `
+                        <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        Simulating fingerprint scan...
+                    `;
+                    addFingerprintBtn.disabled = true;
+                    
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+                    
+                    // Generate unique fingerprint ID
+                    fingerprintId = Math.floor(Math.random() * 1000) + 1;
+                    fingerprintAdded = true;
+                    
+                    // Update UI with success message
+                    addFingerprintBtn.classList.add('hidden');
+                    fingerprintStatus.innerHTML = `
+                        <div class="flex items-center gap-2 p-3 rounded-xl bg-blue-50 border border-blue-200">
+                            <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            <div>
+                                <span class="text-sm font-medium text-blue-700">Fingerprint enrolled </span>
+                                <span class="text-xs text-blue-600 block">ID: ${fingerprintId} - REGISTER SUCCESSFULLY</span>
+                            </div>
+                        </div>
+                    `;
+                    fingerprintStatus.classList.remove('hidden');
+                    fingerprintAddedInput.value = 'true';
+                    fingerprintIdInput.value = fingerprintId;
+                    
+                    // Enable create account button
+                    createAccountBtn.disabled = false;
+                }
+            }
+        });
+
+        const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+        const MOBILE_RE = /^[6-9][0-9]{9}$/;
+
+        const emailInput = document.getElementById('email-input');
+        const mobileInput = document.getElementById('mobile-input');
+        const emailError = document.getElementById('email-error');
+        const mobileError = document.getElementById('mobile-error');
+
+        function showFieldError(el, msg) {
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('hidden');
+        }
+        function clearFieldError(el) {
+            if (!el) return;
+            el.textContent = '';
+            el.classList.add('hidden');
+        }
+        function validateEmailField() {
+            const v = (emailInput.value || '').trim();
+            if (!v) { showFieldError(emailError, 'Email is required.'); return false; }
+            if (!EMAIL_RE.test(v) || v.length > 254) {
+                showFieldError(emailError, 'Enter a valid email address (e.g. name@example.com).');
+                return false;
+            }
+            clearFieldError(emailError);
+            return true;
+        }
+        function validateMobileField() {
+            const v = (mobileInput.value || '').trim();
+            if (!v) { showFieldError(mobileError, 'Mobile number is required.'); return false; }
+            if (!/^\d{10}$/.test(v)) {
+                showFieldError(mobileError, 'Mobile number must be exactly 10 digits.');
+                return false;
+            }
+            if (!MOBILE_RE.test(v)) {
+                showFieldError(mobileError, 'Mobile number must start with 6, 7, 8 or 9.');
+                return false;
+            }
+            clearFieldError(mobileError);
+            return true;
+        }
+
+        if (emailInput) {
+            emailInput.addEventListener('blur', validateEmailField);
+            emailInput.addEventListener('input', () => {
+                // The OTP is tied to the address it was sent to, so any edit
+                // invalidates the previous "sent" message.
+                const statusEl = document.getElementById('otp-status');
+                if (statusEl) statusEl.classList.add('hidden');
+                if (emailError && !emailError.classList.contains('hidden')) validateEmailField();
+            });
+        }
+        if (mobileInput) {
+            // Digits only, so letters/dashes can never reach the server.
+            mobileInput.addEventListener('input', function() {
+                mobileInput.value = mobileInput.value.replace(/\D/g, '').slice(0, 10);
+            });
+            mobileInput.addEventListener('blur', validateMobileField);
+        }
+
+        function setOtpStatus(msg, kind) {
+            const el = document.getElementById('otp-status');
+            if (!el) return;
+            const tones = {
+                success: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                error: 'bg-red-50 text-red-700 border-red-200',
+                info: 'bg-sky-50 text-sky-700 border-sky-200'
+            };
+            el.textContent = msg;
+            el.className = 'mt-2 p-2 rounded-lg text-xs font-semibold border ' + (tones[kind] || tones.info);
+        }
+
+        function clearOtpStatus() {
+            const el = document.getElementById('otp-status');
+            if (!el) return;
+            el.textContent = '';
+            el.className = 'hidden';
+        }
+
+        async function sendOTP() {
+            const sendOtpBtn = document.getElementById('send-otp-btn');
+            const otpInputContainer = document.getElementById('otp-input-container');
+
+            if (!validateEmailField()) {
+                return;
+            }
+
+            const email = emailInput.value.trim();
+            const sendOtpLabel = sendOtpBtn.textContent;
+
+            // Show loading state
+            sendOtpBtn.disabled = true;
+            sendOtpBtn.textContent = 'Sending...';
+
+            try {
+                const response = await fetch('/send-otp', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({ email: email, registration: true })
+                });
+
+                let data;
+                try {
+                    data = await response.json();
+                } catch (parseError) {
+                    setOtpStatus('Server error (HTTP ' + response.status + '). Please try again.', 'error');
+                    sendOtpBtn.textContent = sendOtpLabel;
+                    sendOtpBtn.disabled = false;
+                    return;
+                }
+
+                if (data.success) {
+                    otpInputContainer.classList.remove('hidden');
+                    otpInputContainer.querySelector('input').focus();
+                    sendOtpBtn.textContent = 'Resend OTP';
+
+                    // When no SMTP credentials are configured the server cannot
+                    // mail anything, so it hands the code back in demo_otp.
+                    if (data.demo_otp) {
+                        setOtpStatus('Email not configured. Test OTP: ' + data.demo_otp, 'info');
+                        document.getElementById('otp-input').value = data.demo_otp;
+                    } else {
+                        setOtpStatus(data.message || 'OTP sent. Please check your inbox.', 'success');
+                        document.getElementById('otp-input').value = '';
+                    }
+                } else if (data.user_exists) {
+                    setOtpStatus('Email already registered. Please login instead.', 'error');
+                    sendOtpBtn.textContent = sendOtpLabel;
+                    sendOtpBtn.disabled = false;
+                } else {
+                    setOtpStatus(data.message || 'Failed to send OTP.', 'error');
+                    sendOtpBtn.textContent = sendOtpLabel;
+                    sendOtpBtn.disabled = false;
+                }
+            } catch (error) {
+                setOtpStatus('Network error: ' + error.message, 'error');
+                sendOtpBtn.textContent = sendOtpLabel;
+                sendOtpBtn.disabled = false;
+            }
+        }
+
+        // Final gate before the form posts: show the inline messages rather
+        // than relying only on the browser's native bubbles. The server
+        // re-validates everything regardless.
+        document.addEventListener('DOMContentLoaded', function() {
+            const form = document.querySelector('form[method="POST"]');
+            if (!form) return;
+            form.addEventListener('submit', function(e) {
+                const emailOk = validateEmailField();
+                const mobileOk = validateMobileField();
+                if (!emailOk || !mobileOk) {
+                    e.preventDefault();
+                }
+            });
+        });
+    </script>
+
+</body>
+</html>

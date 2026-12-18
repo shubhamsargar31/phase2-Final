@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QTICK · Sign In</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Plus Jakarta Sans', sans-serif; }
+        .font-display { font-family: 'Space Grotesk', sans-serif; letter-spacing: -0.02em; }
+
+        html, body {
+            min-height: 100vh;
+            background: #05060f;
+            overflow-x: hidden;
+            overflow-y: auto;
+            position: relative;
+        }
+        body { height: auto; }
+
+        .aurora {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            overflow: hidden;
+            z-index: 0;
+        }
+        .aurora::before,
+        .aurora::after {
+            content: "";
+            position: absolute;
+            width: 55vw; height: 55vw;
+            border-radius: 50%;
+            filter: blur(120px);
+            opacity: 0.55;
+            animation: float 14s ease-in-out infinite;
+        }
+        .aurora::before {
+            background: radial-gradient(circle at 30% 30%, #3b82f6 0%, #06b6d4 40%, transparent 70%);
+            top: -15vw; left: -10vw;
+        }
+        .aurora::after {
+            background: radial-gradient(circle at 70% 70%, #8b5cf6 0%, #ec4899 40%, transparent 70%);
+            bottom: -18vw; right: -12vw;
+            animation-delay: -7s;
+        }
+        .aurora .blob-3 {
+            position: absolute;
+            width: 40vw; height: 40vw;
+            border-radius: 50%;
+            background: radial-gradient(circle, #14b8a6 0%, transparent 70%);
+            filter: blur(100px);
+            opacity: 0.35;
+            top: 30%; left: 40%;
+            animation: float 18s ease-in-out infinite;
+            animation-delay: -3s;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(5vw, -4vw) scale(1.08); }
+            66% { transform: translate(-4vw, 3vw) scale(0.95); }
+        }
+
+        /* railway tracks */
+        .tracks {
+            position: fixed;
+            bottom: 0; left: 0; right: 0;
+            height: 220px;
+            pointer-events: none;
+            z-index: 0;
+            opacity: 0.25;
+            overflow: hidden;
+        }
+        .tracks::before, .tracks::after {
+            content: "";
+            position: absolute;
+            left: -5%; right: -5%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #60a5fa, transparent, #60a5fa, transparent);
+        }
+        .tracks::before { bottom: 90px; transform: perspective(500px) rotateX(60deg); }
+        .tracks::after  { bottom: 50px; transform: perspective(500px) rotateX(62deg); }
+        .tracks .ties {
+            position: absolute;
+            bottom: 0; left: 0; right: 0; height: 100%;
+            background:
+                repeating-linear-gradient(90deg,
+                    transparent 0px, transparent 58px,
+                    rgba(96,165,250,0.25) 58px, rgba(96,165,250,0.25) 74px,
+                    transparent 74px);
+            transform: perspective(500px) rotateX(65deg) translateY(120px);
+            mask-image: linear-gradient(to top, black 30%, transparent 80%);
+        }
+
+        /* glass card */
+        .glass {
+            background: rgba(255, 255, 255, 0.06);
+            backdrop-filter: blur(24px) saturate(140%);
+            -webkit-backdrop-filter: blur(24px) saturate(140%);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow:
+                0 30px 60px -20px rgba(0, 0, 0, 0.6),
+                0 0 0 1px rgba(255, 255, 255, 0.04) inset,
+                0 2px 0 rgba(255, 255, 255, 0.08) inset;
+        }
+
+        .input-glass {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: white;
+            transition: all 0.3s ease;
+        }
+        .input-glass::placeholder { color: rgba(255,255,255,0.35); }
+        .input-glass:focus {
+            background: rgba(255, 255, 255, 0.09);
+            border-color: rgba(56, 189, 248, 0.6);
+            box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12), 0 0 24px rgba(56,189,248,0.15);
+            outline: none;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #3b82f6 0%, #06b6d4 50%, #10b981 100%);
+            background-size: 200% 200%;
+            box-shadow:
+                0 12px 32px -8px rgba(14, 165, 233, 0.6),
+                0 0 0 1px rgba(255, 255, 255, 0.15) inset;
+            transition: all 0.4s ease;
+        }
+        .btn-primary:hover {
+            background-position: 100% 0%;
+            transform: translateY(-2px);
+            box-shadow:
+                0 20px 40px -10px rgba(14, 165, 233, 0.7),
+                0 0 0 1px rgba(255, 255, 255, 0.2) inset;
+        }
+        .btn-primary:active { transform: translateY(0); }
+
+        .shimmer {
+            position: relative;
+            overflow: hidden;
+        }
+        .shimmer::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,0.18) 50%, transparent 70%);
+            transform: translateX(-100%);
+            animation: shimmer 3s ease-in-out infinite;
+        }
+        @keyframes shimmer {
+            60% { transform: translateX(100%); }
+            100% { transform: translateX(100%); }
+        }
+
+        .train-icon { animation: pulse-glow 3s ease-in-out infinite; }
+        @keyframes pulse-glow {
+            0%, 100% { filter: drop-shadow(0 0 8px rgba(56,189,248,0.5)); }
+            50% { filter: drop-shadow(0 0 22px rgba(56,189,248,0.9)); }
+        }
+
+        .pop-in { animation: pop-in 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
+        @keyframes pop-in {
+            from { opacity: 0; transform: scale(0.9) translateY(18px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        .floating-label {
+            position: absolute;
+            left: 44px; top: 50%;
+            transform: translateY(-50%);
+            color: rgba(255,255,255,0.4);
+            pointer-events: none;
+            transition: all 0.2s ease;
+            font-size: 0.9rem;
+        }
+        .input-wrap:focus-within .floating-label,
+        .input-wrap input:not(:placeholder-shown) ~ .floating-label {
+            top: 2px;
+            transform: translateY(0);
+            font-size: 0.68rem;
+            color: #38bdf8;
+            background: linear-gradient(to bottom, transparent 40%, #0f1423 40%);
+            padding: 0 4px;
+            margin-left: -4px;
+        }
+
+        .flash-card {
+            animation: flash-in 0.4s ease both;
+        }
+        @keyframes flash-in {
+            from { opacity: 0; transform: translateY(-8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        .mini-train {
+            position: absolute;
+            bottom: 40px;
+            left: -60px;
+            font-size: 28px;
+            animation: choochoo 10s linear infinite;
+            opacity: 0.5;
+        }
+        @keyframes choochoo {
+            0%   { left: -80px; }
+            100% { left: calc(100% + 80px); }
+        }
+    </style>
+</head>
+<body>
+    <div class="aurora"><div class="blob-3"></div></div>
+    <div class="tracks"><div class="ties"></div></div>
+    <div class="mini-train">🚂💨</div>
+
+    <div class="relative z-10 min-h-screen flex items-start sm:items-center justify-center p-4 sm:p-6 py-8 sm:py-4">
+        <!-- Operator Link - Right Corner -->
+        <div class="fixed top-6 right-6 hidden lg:flex gap-2 z-50">
+            <a href="{{ url_for('operator_login') }}" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-teal-500/10 border border-teal-500/30 hover:bg-teal-500/20 transition group">
+                <svg class="w-4 h-4 text-teal-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+                <span class="text-xs font-semibold text-teal-200">Operator</span>
+            </a>
+        </div>
+
+        <div class="w-full max-w-[440px] pop-in relative">
+
+            <!-- Logo / Brand -->
+            <div class="text-center mb-8">
+                <div class="inline-flex items-center justify-center mb-5 relative">
+                    <div class="absolute inset-0 rounded-[28px] bg-gradient-to-br from-blue-500/40 via-cyan-400/30 to-emerald-400/30 blur-xl"></div>
+                    <div class="relative w-20 h-20 rounded-[24px] bg-gradient-to-br from-blue-500 via-cyan-500 to-emerald-500 flex items-center justify-center shadow-2xl shadow-cyan-500/40 border border-white/30 shimmer train-icon">
+                        <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                            <circle cx="9" cy="17" r="1" fill="white"/>
+                            <circle cx="15" cy="17" r="1" fill="white"/>
+                        </svg>
+                    </div>
+                </div>
+
+                <h1 class="font-display text-4xl font-extrabold bg-clip-text text-transparent bg-gradient-to-r from-white via-sky-200 to-cyan-300 mb-2">
+                   QTICK
+                </h1>
+                <p class="text-slate-400 text-sm font-medium mb-1">
+                    Automatic Biometric Railway Fare Detection System
+                </p>
+                <!-- <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span class="text-[11px] font-semibold text-emerald-300 tracking-wider uppercase">Your Fingerprint is Your Ticket</span>
+                </div> -->
+            </div>
+
+            <!-- Card -->
+            <div class="glass rounded-[28px] p-7 sm:p-8 relative overflow-hidden">
+                <!-- corner accents -->
+                <div class="absolute -top-24 -right-24 w-48 h-48 rounded-full bg-blue-500/20 blur-3xl"></div>
+                <div class="absolute -bottom-24 -left-24 w-48 h-48 rounded-full bg-cyan-400/20 blur-3xl"></div>
+
+                <div class="relative">
+                    {% if not mail_configured %}
+                    <div class="flash-card mb-5 p-3.5 rounded-2xl text-xs flex items-start gap-3 border bg-amber-500/10 text-amber-200 border-amber-500/20">
+                        <span class="text-lg leading-none">⚠️</span>
+                        <div>
+                            <div class="font-semibold mb-0.5">Email Service Not Configured</div>
+                            <div class="opacity-80">The OTP will be shown on screen for testing. Configure <code style="opacity:1;background:#000/30;padding:0 4px;border-radius:4px;">config.json</code> to send real emails.</div>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <div id="statusBox" class="flash-card mb-5 p-3.5 rounded-2xl text-sm flex items-start gap-3 border hidden"></div>
+
+                    <!-- STEP 1: Email -->
+                    <div id="stepEmail">
+                        <!-- <h2 class="font-display text-2xl font-bold text-white mb-1.5">Welcome back</h2>
+                        <p class="text-slate-400 text-sm mb-6">Enter your email to receive a One-Time Password.</p> -->
+
+                        <form id="emailForm" class="space-y-4.5">
+                            <div class="space-y-1">
+                                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 ml-1">Email Address</label>
+                                <div class="relative input-wrap">
+                                    <span class="absolute left-4 top-1/2 -translate-y-1/2 text-sky-400">
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                                        </svg>
+                                    </span>
+                                    <input type="email" id="emailInput" name="email" required placeholder=" " autocomplete="email"
+                                        class="input-glass w-full pl-12 pr-4 py-3.5 rounded-2xl text-base">
+                                    <label class="floating-label">you@example.com</label>
+                                </div>
+                            </div>
+
+                            <button type="submit" id="sendOtpBtn"
+                                class="btn-primary w-full py-4 rounded-2xl text-white font-bold text-base tracking-wide mt-3">
+                                <span class="inline-flex items-center justify-center gap-2 btn-label">
+                                    Send OTP
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
+                                    </svg>
+                                </span>
+                                <span class="inline-flex items-center justify-center gap-2 btn-loading hidden">
+                                    <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    Sending OTP...
+                                </span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- STEP 2: OTP -->
+                    <div id="stepOtp" class="hidden">
+                        <div class="flex items-center justify-between mb-2">
+                            <h2 class="font-display text-2xl font-bold text-white mb-1.5">Enter OTP</h2>
+                            <button type="button" id="changeEmailBtn" class="text-xs text-sky-400 hover:text-sky-300 font-semibold px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition">
+                                &larr; Change email
+                            </button>
+                        </div>
+                        <p class="text-slate-400 text-sm mb-1">We sent a 6-digit OTP to</p>
+                        <p id="maskedEmail" class="text-white font-semibold mb-6"></p>
+
+                        <form id="otpForm" class="space-y-4.5">
+                            <div class="space-y-2">
+                                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 ml-1">One-Time Password</label>
+                                <div id="otpBoxes" class="flex gap-2 sm:gap-3 justify-center">
+                                    {% for i in range(6) %}
+                                    <input type="text"
+                                        maxlength="1"
+                                        inputmode="numeric"
+                                        pattern="[0-9]*"
+                                        autocomplete="one-time-code"
+                                        class="otp-box input-glass w-11 h-14 sm:w-12 sm:h-15 text-center text-2xl font-bold rounded-xl tracking-wider"
+                                        data-index="{{ i }}">
+                                    {% endfor %}
+                                </div>
+                                <input type="hidden" id="otpInput" name="otp">
+                            </div>
+
+                            <div class="flex items-center justify-between text-xs pt-1">
+                                <button type="button" id="resendBtn" class="text-sky-400 hover:text-sky-300 font-semibold disabled:opacity-40 disabled:cursor-not-allowed" disabled>
+                                    <span id="resendLabel">Resend OTP in 30s</span>
+                                </button>
+                                <div class="flex items-center gap-2 text-slate-400 select-none">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                    </svg>
+                                    Expires in 5 min
+                                </div>
+                            </div>
+
+                            <button type="submit" id="verifyBtn"
+                                class="btn-primary w-full py-4 rounded-2xl text-white font-bold text-base tracking-wide mt-3">
+                                <span class="inline-flex items-center justify-center gap-2 btn-label">
+                                    Verify &amp; Sign In
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                                    </svg>
+                                </span>
+                                <span class="inline-flex items-center justify-center gap-2 btn-loading hidden">
+                                    <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    Verifying...
+                                </span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- divider -->
+                    <div class="my-6 flex items-center gap-3">
+                        <div class="flex-1 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent"></div>
+                        <span class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">New Passenger</span>
+                        <div class="flex-1 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent"></div>
+                    </div>
+
+                    <a href="{{ url_for('register') }}"
+                        class="flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl border border-white/12 bg-white/5 hover:bg-white/10 text-white font-semibold transition hover:border-white/20">
+                        <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        Create a new account
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        const stepEmail = document.getElementById('stepEmail');
+        const stepOtp = document.getElementById('stepOtp');
+        const emailForm = document.getElementById('emailForm');
+        const otpForm = document.getElementById('otpForm');
+        const emailInput = document.getElementById('emailInput');
+        const otpInput = document.getElementById('otpInput');
+        const maskedEmail = document.getElementById('maskedEmail');
+        const sendOtpBtn = document.getElementById('sendOtpBtn');
+        const verifyBtn = document.getElementById('verifyBtn');
+        const changeEmailBtn = document.getElementById('changeEmailBtn');
+        const resendBtn = document.getElementById('resendBtn');
+        const resendLabel = document.getElementById('resendLabel');
+        const statusBox = document.getElementById('statusBox');
+        const otpBoxes = document.querySelectorAll('.otp-box');
+        const RESEND_COOLDOWN = 30;
+
+        let currentEmail = '';
+    // Same rule the backend enforces, so bad addresses are caught before a
+    // request is sent.
+    const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+        let resendTimer = null;
+        let resendSeconds = 0;
+
+        function showStatus(msg, type) {
+            const icons = { success: '✅', error: '⛔', info: 'ℹ️', warn: '⚠️' };
+            const classes = {
+                success: 'bg-emerald-500/10 text-emerald-200 border-emerald-500/20',
+                error: 'bg-red-500/10 text-red-200 border-red-500/20',
+                info: 'bg-sky-500/10 text-sky-200 border-sky-500/20',
+                warn: 'bg-amber-500/10 text-amber-200 border-amber-500/20'
+            };
+            statusBox.className = 'flash-card mb-5 p-3.5 rounded-2xl text-sm flex items-start gap-3 border ' + (classes[type] || classes.info);
+            statusBox.innerHTML = '<span class="text-lg leading-none">' + (icons[type] || 'ℹ️') + '</span><span class="font-medium">' + msg + '</span>';
+        }
+
+        function hideStatus() {
+            statusBox.classList.add('hidden');
+        }
+
+        function setBtnLoading(btn, loading) {
+            const label = btn.querySelector('.btn-label');
+            const loadingEl = btn.querySelector('.btn-loading');
+            if (loading) {
+                btn.disabled = true;
+                btn.style.opacity = '0.8';
+                if (label) label.classList.add('hidden');
+                if (loadingEl) loadingEl.classList.remove('hidden');
+            } else {
+                btn.disabled = false;
+                btn.style.opacity = '';
+                if (label) label.classList.remove('hidden');
+                if (loadingEl) loadingEl.classList.add('hidden');
+            }
+        }
+
+        function goToStep(step) {
+            if (step === 'email') {
+                stepEmail.classList.remove('hidden');
+                stepOtp.classList.add('hidden');
+                stopResendTimer();
+            } else {
+                stepEmail.classList.add('hidden');
+                stepOtp.classList.remove('hidden');
+                startResendTimer();
+                setTimeout(() => { otpBoxes[0].focus(); }, 100);
+            }
+        }
+
+        function startResendTimer() {
+            resendSeconds = RESEND_COOLDOWN;
+            resendBtn.disabled = true;
+            resendLabel.textContent = 'Resend OTP in ' + resendSeconds + 's';
+            clearInterval(resendTimer);
+            resendTimer = setInterval(() => {
+                resendSeconds--;
+                if (resendSeconds <= 0) {
+                    clearInterval(resendTimer);
+                    resendBtn.disabled = false;
+                    resendLabel.textContent = 'Resend OTP';
+                } else {
+                    resendLabel.textContent = 'Resend OTP in ' + resendSeconds + 's';
+                }
+            }, 1000);
+        }
+
+        function stopResendTimer() {
+            clearInterval(resendTimer);
+            resendSeconds = 0;
+        }
+
+        function clearOtpBoxes() {
+            otpBoxes.forEach(b => { b.value = ''; });
+            otpInput.value = '';
+        }
+
+        function getOtpFromBoxes() {
+            return Array.from(otpBoxes).map(b => b.value).join('');
+        }
+
+        otpBoxes.forEach((box, idx) => {
+            box.addEventListener('input', (e) => {
+                const val = e.target.value.replace(/\D/g, '');
+                e.target.value = val.slice(-1);
+                if (val && idx < otpBoxes.length - 1) {
+                    otpBoxes[idx + 1].focus();
+                }
+                otpInput.value = getOtpFromBoxes();
+            });
+            box.addEventListener('keydown', (e) => {
+                if (e.key === 'Backspace' && !e.target.value && idx > 0) {
+                    otpBoxes[idx - 1].focus();
+                }
+            });
+            box.addEventListener('paste', (e) => {
+                e.preventDefault();
+                const paste = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '').slice(0, 6);
+                for (let i = 0; i < paste.length && i < otpBoxes.length; i++) {
+                    otpBoxes[i].value = paste[i];
+                }
+                otpInput.value = getOtpFromBoxes();
+                const next = Math.min(paste.length, otpBoxes.length - 1);
+                otpBoxes[next].focus();
+            });
+        });
+
+        changeEmailBtn.addEventListener('click', () => {
+            goToStep('email');
+            clearOtpBoxes();
+            hideStatus();
+        });
+
+        emailForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = emailInput.value.trim();
+            if (!email) {
+                showStatus('Please enter your email address.', 'error');
+                return;
+            }
+            if (!EMAIL_RE.test(email.trim()) || email.trim().length > 254) {
+                showStatus('Please enter a valid email address (e.g. name@example.com).', 'error');
+                return;
+            }
+            hideStatus();
+            setBtnLoading(sendOtpBtn, true);
+            try {
+                const res = await fetch('/send-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify({ email: email })
+                });
+                const data = await res.json();
+                setBtnLoading(sendOtpBtn, false);
+                if (data.success) {
+                    currentEmail = email;
+                    maskedEmail.textContent = data.masked_email || email;
+                    clearOtpBoxes();
+                    goToStep('otp');
+                    showStatus(data.message, data.demo_otp ? 'info' : 'success');
+                } else {
+                    showStatus(data.message || 'Failed to send OTP.', 'error');
+                }
+            } catch (err) {
+                setBtnLoading(sendOtpBtn, false);
+                showStatus('Network error. Please try again.', 'error');
+            }
+        });
+
+        resendBtn.addEventListener('click', async () => {
+            if (!currentEmail) return;
+            hideStatus();
+            setBtnLoading(sendOtpBtn, true);
+            try {
+                const res = await fetch('/send-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify({ email: currentEmail })
+                });
+                const data = await res.json();
+                setBtnLoading(sendOtpBtn, false);
+                if (data.success) {
+                    clearOtpBoxes();
+                    startResendTimer();
+                    showStatus(data.message, data.demo_otp ? 'info' : 'success');
+                } else {
+                    showStatus(data.message || 'Failed to resend OTP.', 'error');
+                }
+            } catch (err) {
+                setBtnLoading(sendOtpBtn, false);
+                showStatus('Network error. Please try again.', 'error');
+            }
+        });
+
+        otpForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const otp = getOtpFromBoxes();
+            if (otp.length !== 6) {
+                showStatus('Please enter all 6 digits of the OTP.', 'error');
+                return;
+            }
+            hideStatus();
+            setBtnLoading(verifyBtn, true);
+            try {
+                const res = await fetch('/verify-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify({ email: currentEmail, otp: otp })
+                });
+                const data = await res.json();
+                setBtnLoading(verifyBtn, false);
+                if (data.success) {
+                    showStatus(data.message, 'success');
+                    // Warn about a low wallet straight away, so the passenger
+                    // learns why the gate will refuse them before they reach
+                    // the sensor. Held until acknowledged, then continue on.
+                    if (data.low_balance) {
+                        showLowBalanceNotice(data.balance, data.min_balance);
+                    } else {
+                        setTimeout(() => { window.location.href = data.redirect || '/dashboard'; }, 500);
+                    }
+                } else {
+                    if (res.status === 410 || (data.message && data.message.toLowerCase().includes('expired'))) {
+                        clearOtpBoxes();
+                        goToStep('email');
+                    } else {
+                        clearOtpBoxes();
+                        setTimeout(() => otpBoxes[0].focus(), 50);
+                    }
+                    showStatus(data.message || 'OTP verification failed.', 'error');
+                }
+            } catch (err) {
+                setBtnLoading(verifyBtn, false);
+                showStatus('Network error. Please try again.', 'error');
+            }
+        });
+
+        // Low-balance warning shown right after a successful OTP login.
+        // Blocks until acknowledged, then hands off to the dashboard.
+        function showLowBalanceNotice(balance, minBalance) {
+            const existing = document.getElementById('login-low-balance');
+            if (existing) { existing.remove(); }
+
+            const modal = document.createElement('div');
+            modal.id = 'login-low-balance';
+            modal.className = 'fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50';
+            modal.innerHTML = `
+                <div class="bg-white rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl text-center">
+                    <div class="w-20 h-20 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-6">
+                        <svg class="w-10 h-10 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">Low Wallet Balance</h3>
+                    <p class="text-slate-500 mb-4">You are logged in, but your wallet balance is below the minimum required. The gate will not open for you until you recharge.</p>
+                    <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
+                        <p class="font-semibold">Current Balance: &#8377;${Number(balance).toFixed(2)}</p>
+                        <p>Minimum Required: &#8377;${Number(minBalance).toFixed(2)}</p>
+                    </div>
+                    <button id="recharge-now-btn" class="w-full py-3 mb-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white font-semibold transition">
+                        Recharge Now
+                    </button>
+                    <button onclick="document.getElementById('login-low-balance').remove()" class="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">
+                        Later
+                    </button>
+                </div>
+            `;
+            document.body.appendChild(modal);
+
+            document.getElementById('recharge-now-btn').addEventListener('click', function() {
+                window.location.href = '/wallet/create';
+            });
+        }
+
+        emailInput.focus();
+    })();
+    </script>
+</body>
+</html>

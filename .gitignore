@@ -1,0 +1,45 @@
+# ---- Secrets: never commit real credentials ----
+config.json
+*.env
+.env
+secrets.json
+credentials.json
+
+# ---- Runtime data: regenerated on first run, contains user PII ----
+database/
+*.db
+*.sqlite
+*.sqlite3
+database_backup_*/
+*.bak_test_*
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# ---- Node ----
+node_modules/
+npm-debug.log*
+
+# ---- Arduino / build output ----
+build/
+*.hex
+*.elf
+*.bin
+
+# ---- Editors / OS ----
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ---- Logs ----
+*.log

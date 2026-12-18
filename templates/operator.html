@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QTICK - Operator Control Panel</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        html { overflow-y: auto; scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
+        html, body { overflow-x: hidden; }
+        body { font-family: 'Inter', sans-serif; min-height: 100vh; height: auto; display: flex; flex-direction: column; }
+        #main-content { flex: 1; }
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-track { background: rgba(148, 163, 184, 0.1); }
+        ::-webkit-scrollbar-thumb { background: rgba(16, 185, 129, 0.5); border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(16, 185, 129, 0.75); }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen">
+    <nav class="sticky top-0 z-50 bg-gradient-to-r from-slate-900 via-teal-900 to-emerald-900 text-white shadow-xl backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-white/10 flex items-center justify-center border border-white/20">
+                    <svg class="w-6 h-6 text-emerald-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-extrabold text-xl tracking-tight">Operator Dashboard</h1>
+                    <p class="text-xs text-emerald-200/80 -mt-0.5">Station Emulator (Simulation Mode)</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <div id="hw-indicator" class="flex items-center gap-2 text-sm">
+                    <span class="w-2.5 h-2.5 rounded-full {% if hw_status %}bg-emerald-400 animate-pulse{% else %}bg-red-400{% endif %}"></span>
+                    <span>ESP32: {% if hw_status %}Online{% else %}Offline{% endif %}</span>
+                </div>
+                <span class="text-sm">Welcome, <strong>{{ operator_name }}</strong></span>
+                <a href="{{ url_for('operator_logout') }}" class="px-3 py-1.5 rounded-lg text-sm bg-white/10 hover:bg-white/20 border border-white/10">Logout</a>
+            </div>
+        </div>
+    </nav>
+
+    <div id="main-content" class="max-w-7xl mx-auto w-full px-4 py-6">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="mb-4 p-4 rounded-2xl text-sm flex items-center gap-3 {% if category == 'success' %}bg-emerald-50 text-emerald-800 border border-emerald-200{% elif category == 'error' %}bg-red-50 text-red-800 border border-red-200{% else %}bg-sky-50 text-sky-800 border border-sky-200{% endif %}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <!-- Stats cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <div class="bg-gradient-to-br from-blue-500 to-blue-700 rounded-2xl p-5 text-white shadow-lg">
+                <p class="text-xs uppercase tracking-wider opacity-80 font-semibold">Total Users</p>
+                <p class="text-4xl font-extrabold mt-1">{{ stats.total_users }}</p>
+                <p class="text-xs opacity-70 mt-2">Registered passengers</p>
+            </div>
+            <div class="bg-gradient-to-br from-emerald-500 to-emerald-700 rounded-2xl p-5 text-white shadow-lg">
+                <p class="text-xs uppercase tracking-wider opacity-80 font-semibold">Collection</p>
+                <p class="text-4xl font-extrabold mt-1">Rs.{{ "%.0f"|format(stats.total_collection) }}</p>
+                <p class="text-xs opacity-70 mt-2">Total fare debit</p>
+            </div>
+            <div class="bg-gradient-to-br from-amber-500 to-orange-600 rounded-2xl p-5 text-white shadow-lg">
+                <p class="text-xs uppercase tracking-wider opacity-80 font-semibold">Today Trips</p>
+                <p class="text-4xl font-extrabold mt-1">{{ stats.today_trips }}</p>
+                <p class="text-xs opacity-70 mt-2">Journeys started today</p>
+            </div>
+            <div class="bg-gradient-to-br from-violet-500 to-indigo-700 rounded-2xl p-5 text-white shadow-lg">
+                <p class="text-xs uppercase tracking-wider opacity-80 font-semibold">Biometrics</p>
+                <p class="text-2xl font-extrabold mt-2">FP + Face</p>
+                <p class="text-xs opacity-70 mt-2">Alternate verification (either one)</p>
+            </div>
+        </div>
+
+        <div class="mb-6 bg-white rounded-3xl p-5 shadow-sm border border-slate-100 flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <h3 class="font-bold text-slate-800">Face Enrollment (Entry Gate Camera)</h3>
+                <p class="text-sm text-slate-500 mt-1">Register face from web during signup; ESP32-CAM at ENTRY gate captures. Cameras at both gates verify (fingerprint or face).</p>
+                <p class="text-xs mt-2 {% if face_enrollment_active %}text-amber-700 font-semibold{% else %}text-slate-500{% endif %}">Status: {% if face_enrollment_active %}ENROLLMENT ACTIVE (waiting for entry camera){% else %}Idle (verification mode){% endif %}</p>
+            </div>
+            <button onclick="fetch('/api/face/enroll_cancel',{method:'POST'}).then(()=>location.reload())" class="px-4 py-2 rounded-xl bg-amber-100 text-amber-800 font-semibold hover:bg-amber-200">Cancel Face Enrollment</button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Station Emulator Control -->
+            <div class="lg:col-span-2 bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
+                <div class="flex items-center gap-3 mb-5">
+                    <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center text-white">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-xl">Station Emulator</h3>
+                        <p class="text-sm text-slate-500">Configure which station the exit gate currently represents</p>
+                    </div>
+                </div>
+                <form method="POST" class="space-y-6">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        <div>
+                            <label class="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2">
+                                <span class="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-extrabold">IN</span>
+                                Entry Gate Station
+                            </label>
+                            <select name="entry_station_id" class="w-full px-4 py-3 rounded-xl border-2 border-blue-200 bg-blue-50 focus:border-blue-500 outline-none font-semibold text-slate-800">
+                                {% for s in stations %}
+                                    <option value="{{ s.id }}" {% if sim and s.id == sim.entry_station_id %}selected{% endif %}>{{ s.name }}</option>
+                                {% endfor %}
+                            </select>
+                            <p class="text-xs text-slate-500 mt-1">
+                                Current: <strong class="text-blue-700">{{ entry_station.name if entry_station else '-' }}</strong>
+                            </p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2">
+                                <span class="w-7 h-7 rounded-lg bg-red-100 text-red-700 flex items-center justify-center text-xs font-extrabold">OUT</span>
+                                Exit Gate Station
+                            </label>
+                            <select name="exit_station_id" id="exit-select" class="w-full px-4 py-3 rounded-xl border-2 border-red-200 bg-red-50 focus:border-red-500 outline-none font-semibold text-slate-800">
+                                {% for s in stations %}
+                                    <option value="{{ s.id }}" {% if sim and s.id == sim.exit_station_id %}selected{% endif %}>{{ s.name }}</option>
+                                {% endfor %}
+                            </select>
+                            <p class="text-xs text-slate-500 mt-1">
+                                Current: <strong class="text-red-700">{{ exit_station.name if exit_station else '-' }}</strong>
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 p-5">
+                        <p class="text-sm text-amber-800">
+                            <span class="font-extrabold text-base block mb-1">💡 Fare Preview (for current config)</span>
+                            <span class="text-slate-600">{{ entry_station.name if entry_station else '-' }} → {{ exit_station.name if exit_station else '-' }}:</span>
+                            <span class="ml-2 font-extrabold text-2xl text-amber-700">Rs.{{ "%.0f"|format(fare_preview) }}</span>
+                        </p>
+                    </div>
+
+                    <div class="flex gap-3 items-center">
+                        <button type="submit"
+                            class="px-6 py-3.5 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold shadow-lg shadow-emerald-500/30 transition flex-1">
+                            &#9989; Apply Station Config
+                        </button>
+                        <!-- No nested <form> here: a form inside a form is invalid
+                             HTML and browsers silently drop the outer one, which is
+                             what stopped "Apply Station Config" from submitting.
+                             formaction/formmethod target a different route from the
+                             same form instead. -->
+                        <button type="submit" formaction="{{ url_for('emergency_gate') }}" formmethod="POST"
+                            class="px-5 py-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold shadow-lg shadow-red-500/30 transition">
+                            &#128680; Emergency Gate Open
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Devices / Live Status -->
+            <div class="space-y-6">
+                <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
+                    <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-cyan-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                        Gate Hardware Status
+                    </h3>
+                    <div class="space-y-2 text-sm">
+                        <div class="flex justify-between py-2 border-b">
+                            <span class="text-slate-500">ESP32</span>
+                            <span class="font-bold {% if hw_status %}text-emerald-600{% else %}text-red-600{% endif %}">
+                                {% if hw_status %}🟢 Connected{% else %}🔴 Offline{% endif %}
+                            </span>
+                        </div>
+                        <div class="flex justify-between py-2 border-b">
+                            <span class="text-slate-500">Last ping</span>
+                            <span class="font-mono text-xs">{{ hw_last }}</span>
+                        </div>
+                        {% for d in devices %}
+                            <div class="flex justify-between py-2 border-b">
+                                <span class="text-slate-500">{{ d.device_id }}</span>
+                                <span class="font-bold text-emerald-600 text-xs">{{ d.status }}</span>
+                            </div>
+                        {% endfor %}
+                    </div>
+                    <form method="POST" action="{{ url_for('login') }}" class="mt-3">
+                        <a href="{{ url_for('login') }}" target="_blank" class="block text-center text-xs px-4 py-2 rounded-lg bg-cyan-50 text-cyan-700 font-semibold hover:bg-cyan-100">
+                            👤 Open Passenger Portal (New Tab)
+                        </a>
+                    </form>
+                </div>
+
+                <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
+                    <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-violet-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                        System Logs
+                    </h3>
+                    <div class="space-y-1 max-h-48 overflow-y-auto text-xs">
+                        {% for l in logs %}
+                            <div class="p-2 rounded-lg {% if l.level == 'ALERT' %}bg-red-50 text-red-700{% elif l.level == 'WARN' %}bg-amber-50 text-amber-700{% else %}bg-slate-50 text-slate-700{% endif %}">
+                                <span class="font-mono opacity-60">{{ l.time[-8:] }}</span> ·
+                                <span class="font-bold uppercase text-[10px]">[{{ l.level }}]</span>
+                                <span>{{ l.message }}</span>
+                            </div>
+                        {% else %}
+                            <p class="text-slate-400 p-2 text-xs">No logs yet.</p>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Illegal exit / malfunction reports -->
+        <div class="mt-6 bg-white rounded-3xl p-6 shadow-sm border-2 border-red-200">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="font-extrabold text-slate-800 text-lg flex items-center gap-2">
+                    <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    Illegal Exit / Malfunction Reports
+                </h3>
+                <span class="px-3 py-1 rounded-full text-xs font-bold {% if fraud_reports %}bg-red-100 text-red-700{% else %}bg-slate-100 text-slate-500{% endif %}">
+                    {{ fraud_reports|length }} report{{ '' if fraud_reports|length == 1 else 's' }}
+                </span>
+            </div>
+            {% if fraud_reports %}
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-left text-xs uppercase tracking-wider text-slate-500 border-b">
+                                <th class="py-3 px-3">Time</th>
+                                <th class="py-3 px-3">Passenger</th>
+                                <th class="py-3 px-3">Station</th>
+                                <th class="py-3 px-3">Type</th>
+                                <th class="py-3 px-3">Details</th>
+                                <th class="py-3 px-3">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for r in fraud_reports %}
+                                <tr class="border-b border-slate-50 hover:bg-red-50/40">
+                                    <td class="py-3 px-3 text-xs font-mono text-slate-600">{{ r.time }}</td>
+                                    <td class="py-3 px-3 font-semibold text-slate-800">{{ r.user_name if r.user_name else '#' ~ r.user_id }}</td>
+                                    <td class="py-3 px-3">{{ r.station or '-' }}</td>
+                                    <td class="py-3 px-3">
+                                        <span class="px-2 py-1 rounded-full bg-red-100 text-red-700 text-[10px] font-bold uppercase">{{ r.type }}</span>
+                                    </td>
+                                    <td class="py-3 px-3 text-slate-600 text-xs">{{ r.message }}</td>
+                                    <td class="py-3 px-3">
+                                        <span class="px-2 py-1 rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold">{{ r.status }}</span>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="py-4 text-center text-slate-400 text-sm">No illegal exit or malfunction events reported.</p>
+            {% endif %}
+        </div>
+
+        <!-- Recent trips -->
+        <div class="mt-6 bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
+            <h3 class="font-extrabold text-slate-800 text-lg mb-4 flex items-center gap-2">
+                <svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+                Recent Passenger Journeys
+            </h3>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="text-left text-xs uppercase tracking-wider text-slate-500 border-b">
+                            <th class="py-3 px-3">Passenger</th>
+                            <th class="py-3 px-3">From</th>
+                            <th class="py-3 px-3">To</th>
+                            <th class="py-3 px-3">Entry</th>
+                            <th class="py-3 px-3">Exit</th>
+                            <th class="py-3 px-3">Fare</th>
+                            <th class="py-3 px-3">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for t in recent_travels %}
+                            <tr class="border-b border-slate-50 hover:bg-slate-50">
+                                <td class="py-3 px-3 font-semibold text-slate-800">{{ t.user_name if t.user_name else '#' ~ t.user_id }}</td>
+                                <td class="py-3 px-3">{{ t.from_station or '-' }}</td>
+                                <td class="py-3 px-3">{{ t.to_station or '—' }}</td>
+                                <td class="py-3 px-3 text-xs font-mono text-slate-600">{{ t.entry_time }}</td>
+                                <td class="py-3 px-3 text-xs font-mono text-slate-600">{{ t.exit_time or '—' }}</td>
+                                <td class="py-3 px-3 font-bold {% if t.fare %}text-emerald-700{% else %}text-slate-400{% endif %}">
+                                    {% if t.fare %}Rs.{{ "%.0f"|format(t.fare) }}{% else %}—{% endif %}
+                                </td>
+                                <td class="py-3 px-3">
+                                    {% if t.status == 'COMPLETED' %}
+                                        <span class="px-2 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">COMPLETED</span>
+                                    {% elif t.status == 'IN_PROGRESS' %}
+                                        <span class="px-2 py-1 rounded-full bg-amber-100 text-amber-700 text-xs font-bold animate-pulse">TRAVELLING</span>
+                                    {% else %}
+                                        <span class="px-2 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-bold">{{ t.status }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="7" class="py-6 text-center text-slate-400 text-sm">No journeys yet. Entry first via ESP32 fingerprint.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {# No auto-reload here: it wiped the "Stations updated" flash message 15s after
+       saving, and could discard a half-made selection while the operator was still
+       choosing stations. Refresh manually instead. #}
+</body>
+</html>
