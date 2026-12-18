@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ current_lang }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Create Wallet - QTICK</title>
+    <title>{{ t.create_wallet_title }} - {{ t.app_name }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
@@ -107,14 +107,21 @@
 
     <div class="relative z-10 max-w-4xl mx-auto">
         <!-- Header -->
+        <div class="flex justify-end mb-2">
+            <div class="flex items-center gap-1 px-2 py-1.5 rounded-xl bg-white/10 border border-white/20 backdrop-blur">
+                {% for code in supported_langs %}
+                <a href="{{ url_for('set_language', lang=code, next=request.full_path) }}" class="px-2 py-1 rounded-lg text-xs font-semibold transition {{ 'bg-white/30 text-white' if current_lang==code else 'text-white/80 hover:text-white hover:bg-white/10' }}">{{ lang_names[code] }}</a>
+                {% endfor %}
+            </div>
+        </div>
         <div class="text-center mb-8">
             <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white/20 backdrop-blur mb-4 border border-white/30">
                 <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
                 </svg>
             </div>
-            <h1 class="text-3xl font-extrabold text-white mb-2">Create Wallet</h1>
-            <p class="text-white/80">Link your bank account for seamless payments</p>
+            <h1 class="text-3xl font-extrabold text-white mb-2">{{ t.create_wallet }}</h1>
+            <p class="text-white/80">{{ t.link_bank }}</p>
         </div>
 
         <!-- Preview Card -->
@@ -206,13 +213,13 @@
                     <label class="block text-sm font-semibold text-slate-700 mb-2">Bank Name</label>
                     <select name="bank_name" required class="input-field w-full px-4 py-3 rounded-xl text-slate-800">
                         <option value="">Select your bank</option>
-                        <option value="State Bank of India">State Bank of India</option>
-                        <option value="HDFC Bank">HDFC Bank</option>
-                        <option value="ICICI Bank">ICICI Bank</option>
-                        <option value="Axis Bank">Axis Bank</option>
-                        <option value="Kotak Mahindra Bank">Kotak Mahindra Bank</option>
-                        <option value="Punjab National Bank">Punjab National Bank</option>
-                        <option value="Bank of Baroda">Bank of Baroda</option>
+                        <option value="{{ t.sbi }}">{{ t.sbi }}</option>
+                        <option value="{{ t.hdfc }}">{{ t.hdfc }}</option>
+                        <option value="{{ t.icici }}">{{ t.icici }}</option>
+                        <option value="{{ t.axis }}">{{ t.axis }}</option>
+                        <option value="{{ t.kotak }}">{{ t.kotak }}</option>
+                        <option value="{{ t.pnb }}">{{ t.pnb }}</option>
+                        <option value="{{ t.bob }}">{{ t.bob }}</option>
                         <option value="Union Bank of India">Union Bank of India</option>
                         <option value="Canara Bank">Canara Bank</option>
                         <option value="Bank of Maharashtra">Bank of Maharashtra</option>
@@ -221,7 +228,7 @@
                 </div>
 
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-2">Account Number</label>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2">{{ t.account_number }}</label>
                     <input type="text" name="account_number" required 
                         placeholder="Enter account number"
                         pattern="[0-9]{9,18}"
@@ -235,7 +242,7 @@
                     </a>
                     <button type="submit" 
                         class="flex-1 btn-primary py-4 rounded-xl text-white font-semibold">
-                        Create Wallet
+                        {{ t.create_wallet }}
                     </button>
                 </div>
             </form>

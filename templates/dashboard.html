@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ current_lang }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>QTICK - Passenger Dashboard</title>
+    <title>{{ t.app_name }} - {{ t.dashboard_title }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
@@ -41,10 +41,16 @@
                     </div>
                     <div>
                         <h1 class="font-extrabold text-lg tracking-tight">QTICK</h1>
-                        <p class="text-xs text-cyan-200/70 -mt-0.5">Your Fingerprint is Your Ticket.</p>
+                        <p class="text-xs text-cyan-200/70 -mt-0.5">{{ t.app_tagline }}</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-4">
+                    <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" class="px-2 py-1 rounded-lg bg-white/10 border border-white/20">
+                        <input type="hidden" name="next" value="{{ request.full_path }}">
+                        <select name="lang" onchange="this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="bg-transparent text-[11px] text-white outline-none">
+                            {% for code in supported_langs %}<option value="{{ code }}" {% if current_lang==code %}selected{% endif %} class="text-slate-800">{{ lang_names[code] }}</option>{% endfor %}
+                        </select>
+                    </form>
                     <div class="flex items-center gap-2">
                         <div class="w-9 h-9 rounded-full bg-cyan-500/20 border border-cyan-300/30 flex items-center justify-center font-bold text-sm">
                             {{ (user.name if user else '?')[:1]|upper }}
@@ -53,7 +59,7 @@
                     </div>
                     <a href="{{ url_for('logout') }}"
                         class="px-3 py-1.5 rounded-lg text-sm font-medium bg-white/10 hover:bg-white/20 border border-white/10 transition">
-                        Logout
+                        {{ t.logout }}
                     </a>
                 </div>
             </div>
@@ -77,7 +83,7 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                 </svg>
                 <div>
-                    <p class="font-bold text-red-800">Insufficient Funds</p>
+                    <p class="font-bold text-red-800">{{ t.insufficient_funds }}</p>
                     <p class="text-red-700 text-sm mt-0.5">
                         Your wallet balance is &#8377;{{ "%.2f"|format(wallet_balance|default(0.0)) }}, below the minimum required
                         &#8377;{{ "%.2f"|format(min_balance|default(50)) }}. Please recharge your wallet &mdash; the gate will not open until you do.
@@ -88,8 +94,8 @@
 
         <div class="mb-8 flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h2 class="text-2xl font-extrabold text-slate-800">Welcome, {{ user.name if user else 'there' }} 👋</h2>
-                <p class="text-slate-500 text-sm mt-1">Travel smart, pay smart with biometric ticketing.</p>
+                <h2 class="text-2xl font-extrabold text-slate-800">{{ t.welcome.format(name=(user.name if user else '')) }} 👋</h2>
+                <p class="text-slate-500 text-sm mt-1">{{ t.welcome_sub }}</p>
             </div>
         </div>
 
@@ -100,14 +106,14 @@
                         <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                     </div>
                     <div>
-                        <p class="text-xs uppercase tracking-wider opacity-85 font-bold">🚆 Journey in Progress</p>
-                        <p class="text-2xl font-extrabold mt-0.5">Boarded @ {{ active_travel.from_station or 'Unknown' }}</p>
-                        <p class="text-sm opacity-90 mt-0.5">Since {{ active_travel.entry_time or '' }}</p>
+                        <p class="text-xs uppercase tracking-wider opacity-85 font-bold">🚆 {{ t.journey_in_progress }}</p>
+                        <p class="text-2xl font-extrabold mt-0.5">{{ t.boarded_at.format(station=(active_travel.from_station or '')) }}</p>
+                        <p class="text-sm opacity-90 mt-0.5">{{ t.since.format(time=(active_travel.entry_time or '')) }}</p>
                     </div>
                 </div>
                 <div class="text-right">
-                    <p class="text-xs opacity-80">Tap fingerprint at exit gate</p>
-                    <p class="text-lg font-bold mt-1">To complete journey</p>
+                    <p class="text-xs opacity-80">{{ t.tap_exit }}</p>
+                    <p class="text-lg font-bold mt-1">{{ t.to_complete }}</p>
                 </div>
             </div>
         {% endif %}
@@ -136,14 +142,14 @@
                                 </div>
                             </div>
                             <div class="text-right">
-                                <p class="text-xs text-slate-400">User ID</p>
+                                <p class="text-xs text-slate-400">{{ t.user_id }}</p>
                                 <p class="text-sm font-mono tracking-wider">#{{ user.id if user else '0000' }}</p>
                             </div>
                         </div>
 
                         <!-- Balance Display -->
                         <div class="mb-6">
-                            <p class="text-sm text-slate-400 mb-1">Available Balance</p>
+                            <p class="text-sm text-slate-400 mb-1">{{ t.available_balance }}</p>
                             <p id="wallet-balance" class="text-4xl font-extrabold tracking-tight">₹{{ "%.2f"|format(wallet.balance if wallet else 0.0) }}</p>
                             <p class="text-xs text-slate-500 mt-1">Min. balance required: ₹50</p>
                         </div>
@@ -162,7 +168,7 @@
 
                         <!-- Quick Actions -->
                         <div class="border-t border-slate-700 pt-4">
-                            <p class="text-xs text-slate-400 mb-3 font-semibold uppercase tracking-wider">Quick Recharge</p>
+                            <p class="text-xs text-slate-400 mb-3 font-semibold uppercase tracking-wider">{{ t.quick_recharge }}</p>
                             <div class="flex flex-wrap gap-2" id="quick-recharge-buttons">
                                 <button onclick="initiatePayment(100)" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 border border-slate-600 text-sm font-semibold transition">₹100</button>
                                 <button onclick="initiatePayment(500)" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 border border-slate-600 text-sm font-semibold transition">₹500</button>
@@ -233,7 +239,7 @@
                     <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
                         <div class="flex items-center gap-2 mb-2">
                             <svg class="w-5 h-5 {% if is_travelling %}text-amber-500{% else %}text-slate-400{% endif %}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Status</span>
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">{{ t.status }}</span>
                         </div>
                         {% if is_travelling %}
                             <p class="text-lg font-extrabold text-amber-600">🚆 Travelling</p>
@@ -247,7 +253,7 @@
                     <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
                         <div class="flex items-center gap-2 text-blue-600 mb-2">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Trips</span>
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">{{ t.trips }}</span>
                         </div>
                         <p class="text-2xl font-extrabold text-slate-800">{{ travels|length }}</p>
                         <p class="text-xs text-slate-500 mt-1">Total journeys</p>
@@ -270,7 +276,7 @@
                     <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
                         <div class="flex items-center gap-2 text-cyan-600 mb-2">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Txns</span>
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">{{ t.txns }}</span>
                         </div>
                         <p class="text-2xl font-extrabold text-slate-800" id="txn-count">{{ transactions|length }}</p>
                         <p class="text-xs text-slate-500 mt-1">Wallet transactions</p>
@@ -281,7 +287,7 @@
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                             <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Account</span>
                         </div>
-                        <p class="text-2xl font-extrabold text-emerald-600">Active</p>
+                        <p class="text-2xl font-extrabold text-emerald-600">{{ t.active }}</p>
                         <p class="text-xs text-slate-500 mt-1">ID: #{{ user.id if user else '?' }}</p>
                     </div>
                 </div>
@@ -303,18 +309,18 @@
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div class="p-4 rounded-xl bg-gradient-to-br from-cyan-50 to-blue-50 border border-cyan-100">
                             <div class="w-10 h-10 rounded-full bg-cyan-500 flex items-center justify-center text-white font-bold mb-3">1</div>
-                            <h4 class="font-semibold text-slate-800 mb-1">Register</h4>
-                            <p class="text-xs text-slate-600">Create account with email verification and fingerprint enrollment</p>
+                            <h4 class="font-semibold text-slate-800 mb-1">{{ t.passenger_registration }}</h4>
+                            <p class="text-xs text-slate-600">{{ t.how_1_desc }}</p>
                         </div>
                         <div class="p-4 rounded-xl bg-gradient-to-br from-violet-50 to-purple-50 border border-violet-100">
                             <div class="w-10 h-10 rounded-full bg-violet-500 flex items-center justify-center text-white font-bold mb-3">2</div>
-                            <h4 class="font-semibold text-slate-800 mb-1">Recharge Wallet</h4>
-                            <p class="text-xs text-slate-600">Add money using UPI apps like PhonePe, Paytm, or Google Pay</p>
+                            <h4 class="font-semibold text-slate-800 mb-1">{{ t.how_2_title }}</h4>
+                            <p class="text-xs text-slate-600">{{ t.how_2_desc }}</p>
                         </div>
                         <div class="p-4 rounded-xl bg-gradient-to-br from-emerald-50 to-green-50 border border-emerald-100">
                             <div class="w-10 h-10 rounded-full bg-emerald-500 flex items-center justify-center text-white font-bold mb-3">3</div>
-                            <h4 class="font-semibold text-slate-800 mb-1">Travel & Pay</h4>
-                            <p class="text-xs text-slate-600">Scan fingerprint or face at gates for automatic fare deduction</p>
+                            <h4 class="font-semibold text-slate-800 mb-1">{{ t.how_3_title }}</h4>
+                            <p class="text-xs text-slate-600">{{ t.how_3_desc }}</p>
                         </div>
                     </div>
                 </div>
@@ -324,11 +330,11 @@
                 <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
                     <h3 class="font-bold text-slate-800 mb-4 flex items-center gap-2">
                         <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-                        Profile Info
+                        {{ t.profile_info }}
                     </h3>
                     <div class="space-y-3 text-sm">
                         <div class="flex justify-between py-2 border-b border-slate-50">
-                            <span class="text-slate-500">Name</span>
+                            <span class="text-slate-500">{{ t.name }}</span>
                             <span class="font-semibold text-slate-800">{{ user.name if user else '-' }}</span>
                         </div>
                         <div class="flex justify-between py-2 border-b border-slate-50">
@@ -336,82 +342,106 @@
                             <span class="font-semibold text-slate-800">{{ user.email if user else '-' }}</span>
                         </div>
                         <div class="flex justify-between py-2 border-b border-slate-50">
-                            <span class="text-slate-500">Mobile</span>
+                            <span class="text-slate-500">{{ t.mobile }}</span>
                             <span class="font-semibold text-slate-800">{{ user.mobile if user else '-' }}</span>
                         </div>
                         <div class="flex justify-between py-2">
-                            <span class="text-slate-500">User ID</span>
+                            <span class="text-slate-500">{{ t.user_id }}</span>
                             <span class="font-mono font-semibold text-cyan-700">#{{ user.id if user else '?' }}</span>
                         </div>
                     </div>
                 </div>
 
                 <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
-                    <h3 class="font-bold text-slate-800 mb-4 flex items-center gap-2">
-                        <svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                        Travel History
-                    </h3>
-                    {% if travels %}
-                        <div class="space-y-3 max-h-80 overflow-y-auto">
+                    <div class="flex items-center justify-between gap-3 mb-4">
+                        <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                            <svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            {{ t.travel_history }}
+                        </h3>
+                        <select id="travel-filter" onchange="applyTravelFilter()" class="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50 text-slate-700">
+                            <option value="all">{{ t.all_time }}</option>
+                            <option value="this_week">{{ t.this_week }}</option>
+                            <option value="yesterday">{{ t.yesterday }}</option>
+                            <option value="last_30_days">{{ t.last_30_days }}</option>
+                            <option value="last_month">{{ t.last_month }}</option>
+                            <option value="last_12_months">{{ t.last_12_months }}</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 mb-3 text-xs">
+                        <div class="bg-slate-50 rounded-lg p-2 text-center"><p class="text-slate-500">{{ t.trips }}</p><p id="travel-count" class="font-bold text-slate-800">{{ travels|length }}</p></div>
+                        <div class="bg-slate-50 rounded-lg p-2 text-center"><p class="text-slate-500">{{ t.completed }}</p><p id="travel-completed" class="font-bold text-emerald-700">{{ travels|selectattr('status','equalto','COMPLETED')|list|length }}</p></div>
+                        <div class="bg-slate-50 rounded-lg p-2 text-center"><p class="text-slate-500">{{ t.fare_spent }}</p><p id="travel-spent" class="font-bold text-red-600">Rs.{{ "%.0f"|format(travels|selectattr('status','equalto','COMPLETED')|sum(attribute='fare')|default(0, true)) }}</p></div>
+                    </div>
+                    <div id="travel-list" class="space-y-3 max-h-80 overflow-y-auto">
+                        {% if travels %}
                             {% for t in travels %}
                                 <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
                                     <div class="flex items-center justify-between mb-1">
                                         <div class="flex items-center gap-2 flex-wrap">
                                             <span class="text-sm font-bold text-blue-700">{{ t.from_station or '?' }}</span>
-                                            <span class="text-slate-400 text-xs">→</span>
-                                            <span class="text-sm font-bold text-red-700">{{ t.to_station or '—' }}</span>
+                                            <span class="text-slate-400 text-xs">&rarr;</span>
+                                            <span class="text-sm font-bold text-red-700">{{ t.to_station or '-' }}</span>
                                         </div>
                                         {% if t.status == 'IN_PROGRESS' %}
-                                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700 animate-pulse">TRAVELLING</span>
+                                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700 animate-pulse">{{ t.travelling }}</span>
                                         {% elif t.status == 'COMPLETED' %}
                                             <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-700">Rs.{{ "%.0f"|format(t.fare) }}</span>
                                         {% else %}
                                             <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-600">{{ t.status }}</span>
                                         {% endif %}
                                     </div>
-                                    <p class="text-xs text-slate-500">
-                                        {{ t.entry_time }}
-                                        {% if t.exit_time %} → {{ t.exit_time[-8:] }}{% endif %}
-                                    </p>
+                                    <p class="text-xs text-slate-500">{{ t.entry_time }}{% if t.exit_time %} &rarr; {{ t.exit_time[-8:] }}{% endif %}</p>
                                 </div>
                             {% endfor %}
-                        </div>
-                    {% else %}
-                        <div class="text-center py-6 text-slate-400">
-                            <svg class="w-12 h-12 mx-auto mb-2 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
-                            <p class="text-sm">No journeys yet</p>
-                            <p class="text-xs mt-0.5">Scan your fingerprint or face at the Entry Gate</p>
-                        </div>
-                    {% endif %}
+                        {% else %}
+                            <div class="text-center py-6 text-slate-400"><p class="text-sm">{{ t.no_journeys_yet }}</p></div>
+                        {% endif %}
+                    </div>
                 </div>
 
                 <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
-                    <h3 class="font-bold text-slate-800 mb-4 flex items-center gap-2">
-                        <svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                        Wallet Transactions
-                    </h3>
-                    <div id="transactions-list" class="space-y-2 max-h-64 overflow-y-auto">
-                    {% if transactions %}
-                        {% for t in transactions %}
-                            <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50">
-                                <div>
-                                    <p class="text-sm font-semibold text-slate-800">{{ t['description'] }}</p>
-                                    <p class="text-xs text-slate-500">{{ t['time'] }}</p>
-                                </div>
-                                {% if t['type'] == 'BLOCKED' %}
-                                    <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700">BLOCKED</span>
-                                {% else %}
-                                    <span class="text-sm font-bold {% if t['type'] == 'CREDIT' %}text-emerald-600{% else %}text-red-600{% endif %}">
-                                        {% if t['type'] == 'CREDIT' %}+{% endif %}Rs.{{ "%.0f"|format(t['amount']) }}
-                                    </span>
-                                {% endif %}
-                            </div>
-                        {% endfor %}
-                    {% else %}
-                        <div class="empty-txn text-center py-6 text-slate-400">
-                            <p class="text-sm">No transactions yet</p>
+                    <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
+                        <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                            <svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                            {{ t.transactions_tracker }}
+                        </h3>
+                        <div class="flex items-center gap-2">
+                            <select id="txn-filter" onchange="applyTxnFilter()" class="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50 text-slate-700">
+                                <option value="all">{{ t.all_time }}</option>
+                                <option value="this_week">{{ t.this_week }}</option>
+                                <option value="yesterday">{{ t.yesterday }}</option>
+                                <option value="last_30_days">{{ t.last_30_days }}</option>
+                                <option value="last_month">{{ t.last_month }}</option>
+                                <option value="last_12_months">{{ t.last_12_months }}</option>
+                            </select>
+                            <button onclick="exportTransactionsCsv()" class="text-xs px-3 py-1.5 rounded-lg bg-cyan-600 text-white font-semibold hover:bg-cyan-700">{{ t.export_csv }}</button>
                         </div>
-                    {% endif %}
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 mb-3 text-xs">
+                        <div class="bg-emerald-50 rounded-lg p-2 text-center"><p class="text-slate-500">{{ t.credited }}</p><p id="txn-credit" class="font-bold text-emerald-700">Rs.0</p></div>
+                        <div class="bg-red-50 rounded-lg p-2 text-center"><p class="text-slate-500">{{ t.spent }}</p><p id="txn-debit" class="font-bold text-red-600">Rs.0</p></div>
+                        <div class="bg-slate-50 rounded-lg p-2 text-center"><p class="text-slate-500">{{ t.net }}</p><p id="txn-net" class="font-bold text-slate-800">Rs.0</p></div>
+                    </div>
+                    <div id="transactions-list" class="space-y-2 max-h-64 overflow-y-auto">
+                        {% if transactions %}
+                            {% for t in transactions %}
+                                <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50">
+                                    <div>
+                                        <p class="text-sm font-semibold text-slate-800">{{ t['description'] }}</p>
+                                        <p class="text-xs text-slate-500">{{ t['time'] }}</p>
+                                    </div>
+                                    {% if t['type'] == '{{ t.blocked }}' %}
+                                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700">{{ t.blocked }}</span>
+                                    {% else %}
+                                        <span class="text-sm font-bold {% if t['type'] == 'CREDIT' %}text-emerald-600{% else %}text-red-600{% endif %}">
+                                            {% if t['type'] == 'CREDIT' %}+{% endif %}Rs.{{ "%.0f"|format(t['amount']) }}
+                                        </span>
+                                    {% endif %}
+                                </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="empty-txn text-center py-6 text-slate-400"><p class="text-sm">{{ t.no_txn_yet }}</p></div>
+                        {% endif %}
                     </div>
                 </div>
             </div>
@@ -428,11 +458,11 @@
                 const el = document.getElementById('hw-status');
                 const dot = document.getElementById('hw-dot');
                 if (data.status === 'online') {
-                    el.textContent = 'ESP32 Online';
+                    el.textContent = '{{ t.esp32_online }}';
                     el.className = 'text-emerald-300';
                     dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
                 } else {
-                    el.textContent = 'ESP32 Offline';
+                    el.textContent = '{{ t.esp32_offline }}';
                     el.className = 'text-red-300';
                     dot.className = 'w-2 h-2 rounded-full bg-red-400';
                 }
@@ -486,14 +516,14 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                         </svg>
                     </div>
-                    <h3 class="text-xl font-bold text-slate-800 mb-2">Insufficient Funds</h3>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.insufficient_funds }}</h3>
                     <p class="text-slate-500 mb-4">Your wallet balance is below the minimum required amount for entry, so the gate will not open. Please recharge to continue.</p>
                     <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
-                        <p class="font-semibold">Current Balance: &#8377;${Number(balance).toFixed(2)}</p>
+                        <p class="font-semibold">{{ t.current_balance }}: &#8377;${Number(balance).toFixed(2)}</p>
                         <p>Minimum Required: &#8377;${Number(minBalance).toFixed(2)}</p>
                     </div>
                     <button onclick="document.getElementById('low-balance-popup').remove()" class="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold transition">
-                        I Understand
+                        {{ t.understand }}
                     </button>
                 </div>
             `;
@@ -513,7 +543,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
                             </svg>
                         </div>
-                        <h3 class="text-2xl font-bold text-slate-800">Recharge Wallet</h3>
+                        <h3 class="text-2xl font-bold text-slate-800">{{ t.how_2_title }}</h3>
                         <p class="text-slate-500 mt-1">Amount: ₹${amount}</p>
                     </div>
                     
@@ -570,7 +600,7 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
                         </svg>
                     </div>
-                    <h3 class="text-xl font-bold text-slate-800 mb-2">Processing Payment</h3>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.processing_payment }}</h3>
                     <p class="text-slate-500 mb-4">Redirecting to ${method.toUpperCase()}...</p>
                     <div class="text-sm text-slate-400">
                         <p>Amount: ₹${amount}</p>
@@ -603,7 +633,7 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
                         </svg>
                     </div>
-                    <h3 class="text-xl font-bold text-slate-800 mb-2">Payment Successful!</h3>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.payment_success }}</h3>
                     <p class="text-slate-500 mb-4">Your wallet has been recharged</p>
                     <div class="text-sm text-slate-600 bg-slate-50 rounded-xl p-4 mb-4">
                         <p class="font-semibold">Transaction Details:</p>
@@ -633,12 +663,12 @@
                     // Reload page to show updated balance
                     window.location.href = '/dashboard';
                 } else {
-                    alert('Payment processing failed. Please try again.');
+                    alert('{{ t.payment_processing_failed }}');
                     closePaymentModal();
                 }
             } catch (error) {
                 console.error('Payment completion error:', error);
-                alert('Payment processing failed. Please try again.');
+                alert('{{ t.payment_processing_failed }}');
                 closePaymentModal();
             }
         }
@@ -647,7 +677,113 @@
         let refreshInterval;
         let lastDenialId = null;
         let lastBlockedId = {{ blocked_max_id|default(0) }};
+        const initialDenial = {{ {
+            'id': pending_denial.id,
+            'reason': pending_denial.reason,
+            'message': pending_denial.message,
+            'timestamp': pending_denial.time
+        }|tojson if pending_denial else 'null' }};
+        const allTransactions = {{ transactions|tojson }};
+        const allTravels = {{ travels|tojson }};
         
+        function parseDateValue(v) {
+            if (!v) return null;
+            const s = String(v).trim();
+            let d = new Date(s.replace(' ', 'T'));
+            if (!isNaN(d.getTime())) return d;
+            const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+            if (!m) return null;
+            d = new Date(+m[1], +m[2]-1, +m[3], +(m[4]||0), +(m[5]||0), +(m[6]||0));
+            return isNaN(d.getTime()) ? null : d;
+        }
+        function inPeriod(dateVal, period) {
+            if (period === 'all') return true;
+            const dt = parseDateValue(dateVal);
+            if (!dt) return false;
+            const now = new Date();
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            if (period === 'yesterday') {
+                const y = new Date(today); y.setDate(y.getDate() - 1);
+                return dt >= y && dt < today;
+            }
+            if (period === 'this_week') {
+                const start = new Date(today); const day = (start.getDay() + 6) % 7; start.setDate(start.getDate() - day);
+                const end = new Date(today); end.setDate(end.getDate() + 1);
+                return dt >= start && dt < end;
+            }
+            if (period === 'last_30_days') {
+                const start = new Date(now); start.setDate(start.getDate() - 30);
+                return dt >= start && dt <= now;
+            }
+            if (period === 'last_month') {
+                const start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+                const end = new Date(today.getFullYear(), today.getMonth(), 1);
+                return dt >= start && dt < end;
+            }
+            if (period === 'last_12_months') {
+                const start = new Date(now); start.setFullYear(start.getFullYear() - 1);
+                return dt >= start && dt <= now;
+            }
+            return true;
+        }
+        function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+        function applyTravelFilter() {
+            const period = document.getElementById('travel-filter').value;
+            const list = document.getElementById('travel-list');
+            const items = (allTravels || []).filter(t => inPeriod(t.entry_time || t.exit_time, period));
+            let completed = 0, spent = 0;
+            list.innerHTML = '';
+            items.forEach(t => {
+                if (t.status === 'COMPLETED') { completed++; spent += Number(t.fare || 0); }
+                const badge = t.status === 'IN_PROGRESS'
+                    ? '<span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700 animate-pulse">{{ t.travelling }}</span>'
+                    : (t.status === 'COMPLETED'
+                        ? `<span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-700">Rs.${Math.round(Number(t.fare||0))}</span>`
+                        : `<span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-600">${esc(t.status||'')}</span>`);
+                const row = document.createElement('div');
+                row.className = 'p-3 rounded-xl bg-slate-50 border border-slate-100';
+                row.innerHTML = `<div class="flex items-center justify-between mb-1"><div class="flex items-center gap-2 flex-wrap"><span class="text-sm font-bold text-blue-700">${esc(t.from_station||'?')}</span><span class="text-slate-400 text-xs">&rarr;</span><span class="text-sm font-bold text-red-700">${esc(t.to_station||'-')}</span></div>${badge}</div><p class="text-xs text-slate-500">${esc(t.entry_time||'')}${t.exit_time ? ' &rarr; ' + esc(String(t.exit_time).slice(-8)) : ''}</p>`;
+                list.appendChild(row);
+            });
+            if (!items.length) list.innerHTML = '<div class="text-center py-6 text-slate-400"><p class="text-sm">{{ t.no_journeys }}</p></div>';
+            document.getElementById('travel-count').textContent = items.length;
+            document.getElementById('travel-completed').textContent = completed;
+            document.getElementById('travel-spent').textContent = 'Rs.' + Math.round(spent);
+        }
+
+        function applyTxnFilter() {
+            const period = document.getElementById('txn-filter').value;
+            const list = document.getElementById('transactions-list');
+            const items = (allTransactions || []).filter(t => inPeriod(t.time, period));
+            let credit = 0, debit = 0;
+            list.innerHTML = '';
+            items.forEach(t => {
+                const amt = Number(t.amount || 0);
+                if (t.type === 'CREDIT') credit += amt;
+                if (t.type === 'DEBIT') debit += amt;
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between p-3 rounded-xl bg-slate-50';
+                const right = t.type === '{{ t.blocked }}'
+                    ? '<span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700">{{ t.blocked }}</span>'
+                    : `<span class="text-sm font-bold ${t.type === 'CREDIT' ? 'text-emerald-600' : 'text-red-600'}">${t.type === 'CREDIT' ? '+' : ''}Rs.${Math.round(amt)}</span>`;
+                row.innerHTML = `<div><p class="text-sm font-semibold text-slate-800">${esc(t.description||'')}</p><p class="text-xs text-slate-500">${esc(t.time||'')}</p></div>${right}`;
+                list.appendChild(row);
+            });
+            if (!items.length) list.innerHTML = '<div class="empty-txn text-center py-6 text-slate-400"><p class="text-sm">{{ t.no_txn }}</p></div>';
+            document.getElementById('txn-credit').textContent = 'Rs.' + Math.round(credit);
+            document.getElementById('txn-debit').textContent = 'Rs.' + Math.round(debit);
+            const net = credit - debit;
+            const netEl = document.getElementById('txn-net');
+            netEl.textContent = (net >= 0 ? 'Rs.' : '-Rs.') + Math.abs(Math.round(net));
+            netEl.className = 'font-bold ' + (net >= 0 ? 'text-emerald-700' : 'text-red-600');
+        }
+
+        function exportTransactionsCsv() {
+            const period = document.getElementById('txn-filter').value || 'all';
+            window.location.href = `/api/user/transactions/export?period=${encodeURIComponent(period)}`;
+        }
+
         function startAutoRefresh() {
             // Refresh every 3 seconds
             refreshInterval = setInterval(() => {
@@ -732,33 +868,9 @@
         }
 
         function addBlockedTransaction(t) {
-            const list = document.getElementById('transactions-list');
-            if (!list) return;
-
-            // Replace the "No transactions yet" placeholder, if present.
-            const empty = list.querySelector('.empty-txn');
-            if (empty) { empty.remove(); }
-
-            const row = document.createElement('div');
-            row.className = 'flex items-center justify-between p-3 rounded-xl bg-amber-50 border border-amber-100';
-
-            const info = document.createElement('div');
-            const desc = document.createElement('p');
-            desc.className = 'text-sm font-semibold text-slate-800';
-            desc.textContent = t.description || 'Entry blocked';
-            const time = document.createElement('p');
-            time.className = 'text-xs text-slate-500';
-            time.textContent = t.time || '';
-            info.appendChild(desc);
-            info.appendChild(time);
-
-            const badge = document.createElement('span');
-            badge.className = 'text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700';
-            badge.textContent = 'BLOCKED';
-
-            row.appendChild(info);
-            row.appendChild(badge);
-            list.prepend(row);
+            if (!t) return;
+            allTransactions.unshift({ id: t.id, time: t.time, description: t.description || '{{ t.blocked }}', type: '{{ t.blocked }}', amount: 0 });
+            applyTxnFilter();
 
             // Bump the "Txns" stat card so the count stays accurate.
             const count = document.getElementById('txn-count');
@@ -787,14 +899,14 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                         </svg>
                     </div>
-                    <h3 class="text-xl font-bold text-slate-800 mb-2">Access Denied</h3>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.access_denied }}</h3>
                     <p class="text-slate-500 mb-4">${message}</p>
                     <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
                         <p class="font-semibold">Reason: ${reason}</p>
                         <p class="mt-1 text-xs text-slate-500">Time: ${stamp}</p>
                     </div>
                     <button onclick="dismissDenialPopup()" class="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold transition">
-                        I Understand
+                        {{ t.understand }}
                     </button>
                 </div>
             `;
@@ -816,6 +928,16 @@
             }
         }
         
+        // Show latest server-side denial immediately on load (e.g. travel-time anomaly).
+        if (initialDenial && initialDenial.id) {
+            lastDenialId = initialDenial.id;
+            showDenialPopup(initialDenial.reason, initialDenial.message, initialDenial.timestamp);
+        }
+
+        // Render filterable history/transactions on load
+        try { applyTravelFilter(); } catch(e) { console.error('travel filter', e); }
+        try { applyTxnFilter(); } catch(e) { console.error('txn filter', e); }
+
         // Start auto-refresh when page loads
         startAutoRefresh();
         

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ current_lang }}">
 <head>
     <meta charset="UTF-8">
-    <title>QTICK - Login OTP</title>
+    <title>{{ t.otp_email_subject }}</title>
 </head>
 <body style="margin:0;padding:0;background:#05060f;font-family:'Plus Jakarta Sans',Arial,sans-serif;color:#e2e8f0;">
     <table width="100%" cellpadding="0" cellspacing="0" style="background:#05060f;padding:30px 10px;">
@@ -19,14 +19,14 @@
                                 </tr>
                             </table>
                             <h1 style="margin:20px 0 8px;font-size:28px;font-weight:800;color:#fff;letter-spacing:-0.02em;">QTICK</h1>
-                            <p style="margin:0;color:#94a3b8;font-size:13px;">Quick Ticket System</p>
+                            <p style="margin:0;color:#94a3b8;font-size:13px;">{{ t.app_tagline }}</p>
                         </td>
                     </tr>
                     <tr>
                         <td style="padding:20px 40px 10px;">
-                            <p style="margin:0;color:#cbd5e1;font-size:16px;">Hi {{ user_name }},</p>
+                            <p style="margin:0;color:#cbd5e1;font-size:16px;">{{ user_name }},</p>
                             <p style="margin:12px 0 0;color:#cbd5e1;font-size:16px;line-height:1.6;">
-                                Use the One-Time Password below to sign in to your account. This OTP is valid for the next <strong style="color:#38bdf8;">{{ expiry_minutes }} minutes</strong>.
+                                {{ t.otp_email_body.format(otp=otp) }}
                             </p>
                         </td>
                     </tr>
@@ -35,7 +35,7 @@
                             <table cellpadding="0" cellspacing="0" style="border-radius:16px;background:rgba(56,189,248,0.1);border:1px dashed rgba(56,189,248,0.4);padding:18px 36px;">
                                 <tr>
                                     <td align="center">
-                                        <p style="margin:0 0 6px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#38bdf8;font-weight:700;">Your Login OTP</p>
+                                        <p style="margin:0 0 6px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#38bdf8;font-weight:700;">{{ t.otp }}</p>
                                         <p style="margin:0;font-size:40px;font-weight:800;letter-spacing:14px;color:#fff;font-family:'Space Grotesk',sans-serif;">{{ otp }}</p>
                                     </td>
                                 </tr>
@@ -45,7 +45,7 @@
                     <tr>
                         <td style="padding:10px 40px 30px;">
                             <p style="margin:0;color:#64748b;font-size:13px;line-height:1.6;">
-                                If you didn't request this OTP, please ignore this email. Your account remains safe with us.
+                                {{ t.do_not_close }}
                             </p>
                         </td>
                     </tr>

@@ -1,0 +1,13 @@
+{
+    "_comment": "Copy to config.json and fill in your own credentials. config.json is gitignored. Gmail users: use an App Password (NOT your main password). Generate one at https://myaccount.google.com/apppasswords after enabling 2FA.",
+    "param": {
+        "MAIL_SERVER": "smtp.gmail.com",
+        "MAIL_PORT": "587",
+        "gmail-user": "",
+        "gmail-password": "",
+        "face_provider": "auto",
+        "face_match_threshold": 0.55,
+        "face_match_margin": 0.08,
+        "face_enroll_samples": 3
+    }
+}

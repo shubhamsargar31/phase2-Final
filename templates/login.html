@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>QTICK · Sign In</title>
+    <title>{{ t.app_name }} - {{ t.sign_in }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
     <style>
@@ -214,14 +214,20 @@
     <div class="mini-train">🚂💨</div>
 
     <div class="relative z-10 min-h-screen flex items-start sm:items-center justify-center p-4 sm:p-6 py-8 sm:py-4">
-        <!-- Operator Link - Right Corner -->
-        <div class="fixed top-6 right-6 hidden lg:flex gap-2 z-50">
+        <!-- Language + Operator -->
+        <div class="fixed top-6 right-6 hidden lg:flex gap-2 z-50 items-center">
+            <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" class="px-2 py-1.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur">
+                <input type="hidden" name="next" value="{{ request.full_path }}">
+                <select name="lang" onchange="this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="bg-transparent text-xs text-slate-200 outline-none">
+                    {% for code in supported_langs %}<option value="{{ code }}" {% if current_lang==code %}selected{% endif %}>{{ lang_names[code] }}</option>{% endfor %}
+                </select>
+            </form>
             <a href="{{ url_for('operator_login') }}" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-teal-500/10 border border-teal-500/30 hover:bg-teal-500/20 transition group">
                 <svg class="w-4 h-4 text-teal-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
                 </svg>
-                <span class="text-xs font-semibold text-teal-200">Operator</span>
+                <span class="text-xs font-semibold text-teal-200">{{ t.operator_login }}</span>
             </a>
         </div>
 
@@ -248,7 +254,7 @@
                 </p>
                 <!-- <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span class="text-[11px] font-semibold text-emerald-300 tracking-wider uppercase">Your Fingerprint is Your Ticket</span>
+                    <span class="text-[11px] font-semibold text-emerald-300 tracking-wider uppercase">{{ t.app_tagline }}</span>
                 </div> -->
             </div>
 
@@ -264,7 +270,7 @@
                         <span class="text-lg leading-none">⚠️</span>
                         <div>
                             <div class="font-semibold mb-0.5">Email Service Not Configured</div>
-                            <div class="opacity-80">The OTP will be shown on screen for testing. Configure <code style="opacity:1;background:#000/30;padding:0 4px;border-radius:4px;">config.json</code> to send real emails.</div>
+                            <div class="opacity-80">The OTP service will show a demo OTP on screen if email is not configured.</div>
                         </div>
                     </div>
                     {% endif %}
@@ -273,12 +279,12 @@
 
                     <!-- STEP 1: Email -->
                     <div id="stepEmail">
-                        <!-- <h2 class="font-display text-2xl font-bold text-white mb-1.5">Welcome back</h2>
-                        <p class="text-slate-400 text-sm mb-6">Enter your email to receive a One-Time Password.</p> -->
+                        <!-- <h2 class="font-display text-2xl font-bold text-white mb-1.5">{{ t.welcome_back }}</h2>
+                        <p class="text-slate-400 text-sm mb-6">{{ t.login_subtitle }}</p> -->
 
                         <form id="emailForm" class="space-y-4.5">
                             <div class="space-y-1">
-                                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 ml-1">Email Address</label>
+                                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 ml-1">Email</label>
                                 <div class="relative input-wrap">
                                     <span class="absolute left-4 top-1/2 -translate-y-1/2 text-sky-400">
                                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -287,14 +293,14 @@
                                     </span>
                                     <input type="email" id="emailInput" name="email" required placeholder=" " autocomplete="email"
                                         class="input-glass w-full pl-12 pr-4 py-3.5 rounded-2xl text-base">
-                                    <label class="floating-label">you@example.com</label>
+                                    <label class="floating-label">name@example.com</label>
                                 </div>
                             </div>
 
                             <button type="submit" id="sendOtpBtn"
                                 class="btn-primary w-full py-4 rounded-2xl text-white font-bold text-base tracking-wide mt-3">
                                 <span class="inline-flex items-center justify-center gap-2 btn-label">
-                                    Send OTP
+                                    {{ t.send_otp }}
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
                                     </svg>
@@ -304,7 +310,7 @@
                                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                                     </svg>
-                                    Sending OTP...
+                                    {{ t.otp_sending }}
                                 </span>
                             </button>
                         </form>
@@ -313,9 +319,9 @@
                     <!-- STEP 2: OTP -->
                     <div id="stepOtp" class="hidden">
                         <div class="flex items-center justify-between mb-2">
-                            <h2 class="font-display text-2xl font-bold text-white mb-1.5">Enter OTP</h2>
+                            <h2 class="font-display text-2xl font-bold text-white mb-1.5">{{ t.enter_otp }}</h2>
                             <button type="button" id="changeEmailBtn" class="text-xs text-sky-400 hover:text-sky-300 font-semibold px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition">
-                                &larr; Change email
+                                &larr; {{ t.email_address }}
                             </button>
                         </div>
                         <p class="text-slate-400 text-sm mb-1">We sent a 6-digit OTP to</p>
@@ -340,20 +346,20 @@
 
                             <div class="flex items-center justify-between text-xs pt-1">
                                 <button type="button" id="resendBtn" class="text-sky-400 hover:text-sky-300 font-semibold disabled:opacity-40 disabled:cursor-not-allowed" disabled>
-                                    <span id="resendLabel">Resend OTP in 30s</span>
+                                    <span id="resendLabel">Resend OTP</span>
                                 </button>
                                 <div class="flex items-center gap-2 text-slate-400 select-none">
                                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
                                     </svg>
-                                    Expires in 5 min
+                                    5 min
                                 </div>
                             </div>
 
                             <button type="submit" id="verifyBtn"
                                 class="btn-primary w-full py-4 rounded-2xl text-white font-bold text-base tracking-wide mt-3">
                                 <span class="inline-flex items-center justify-center gap-2 btn-label">
-                                    Verify &amp; Sign In
+                                    {{ t.login_btn }}
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
                                     </svg>
@@ -363,7 +369,7 @@
                                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                                     </svg>
-                                    Verifying...
+                                    {{ t.otp_sending }}
                                 </span>
                             </button>
                         </form>
@@ -381,7 +387,7 @@
                         <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
                         </svg>
-                        Create a new account
+                        {{ t.create_account }}
                     </a>
                 </div>
             </div>
@@ -642,7 +648,7 @@
                         </svg>
                     </div>
                     <h3 class="text-xl font-bold text-slate-800 mb-2">Low Wallet Balance</h3>
-                    <p class="text-slate-500 mb-4">You are logged in, but your wallet balance is below the minimum required. The gate will not open for you until you recharge.</p>
+                    <p class="text-slate-500 mb-4">You are logged in, but your wallet balance is below the minimum required. Please recharge to continue.</p>
                     <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
                         <p class="font-semibold">Current Balance: &#8377;${Number(balance).toFixed(2)}</p>
                         <p>Minimum Required: &#8377;${Number(minBalance).toFixed(2)}</p>

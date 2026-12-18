@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ current_lang }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>QTICK - Register</title>
+    <title>{{ t.app_name }} - {{ t.passenger_registration }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
@@ -16,19 +16,27 @@
 </head>
 <body class="rail-gradient min-h-screen flex items-start sm:items-center justify-center p-4 py-8 sm:py-4">
     <div class="w-full max-w-lg">
+        <div class="flex justify-end mb-2">
+            <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" class="px-2 py-1.5 rounded-xl bg-white/10 border border-white/20 backdrop-blur">
+                <input type="hidden" name="next" value="{{ request.full_path }}">
+                <select name="lang" onchange="this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="bg-transparent text-xs text-white outline-none">
+                    {% for code in supported_langs %}<option value="{{ code }}" {% if current_lang==code %}selected{% endif %} class="text-slate-800">{{ lang_names[code] }}</option>{% endfor %}
+                </select>
+            </form>
+        </div>
         <div class="text-center mb-6">
             <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white/10 backdrop-blur mb-3 border border-white/20">
                 <svg class="w-8 h-8 text-cyan-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/>
                 </svg>
             </div>
-            <h1 class="text-2xl font-extrabold text-white tracking-tight">QTICK</h1>
-            <p class="text-cyan-200/80 mt-1 text-sm font-medium">"Your Fingerprint is Your Ticket."</p>
+            <h1 class="text-2xl font-extrabold text-white tracking-tight">{{ t.app_name }}</h1>
+            <p class="text-cyan-200/80 mt-1 text-sm font-medium">{{ t.app_tagline }}</p>
         </div>
 
         <div class="bg-white/95 backdrop-blur rounded-3xl shadow-2xl p-8 border border-white/30">
-            <h2 class="text-2xl font-bold text-slate-800 mb-2 text-center">Passenger Registration</h2>
-            <p class="text-center text-sm text-slate-500 mb-6">Create your account with fingerprint authentication</p>
+            <h2 class="text-2xl font-bold text-slate-800 mb-2 text-center">{{ t.passenger_registration }}</h2>
+            <p class="text-center text-sm text-slate-500 mb-6">{{ t.register_subtitle }}</p>
 
             {% with messages = get_flashed_messages(with_categories=true) %}
                 {% if messages %}
@@ -43,14 +51,14 @@
             <form method="POST" class="space-y-4">
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Full Name</label>
-                    <input type="text" name="name" required placeholder="Shubham Patil"
+                    <input type="text" name="name" required placeholder="Full Name"
                         class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800">
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Email Address</label>
-                        <input type="email" name="email" id="email-input" required placeholder="you@example.com"
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Email</label>
+                        <input type="email" name="email" id="email-input" required placeholder="name@example.com"
                             pattern="[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
                             title="Enter a valid email address, e.g. name@example.com"
                             class="w-full px-3 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800 text-sm">
@@ -61,10 +69,10 @@
                         <div id="otp-section">
                             <button type="button" id="send-otp-btn" onclick="sendOTP()"
                                 class="w-full px-3 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-700 hover:to-blue-700 text-white font-semibold transition text-sm">
-                                Send OTP
+                                {{ t.send_otp }}
                             </button>
                             <div id="otp-input-container" class="hidden mt-2">
-                                <input type="text" name="otp" id="otp-input" placeholder="Enter OTP" maxlength="6" inputmode="numeric"
+                                <input type="text" name="otp" id="otp-input" placeholder="{{ t.enter_otp }}" maxlength="6" inputmode="numeric"
                                     pattern="[0-9]{6}"
                                     class="w-full px-3 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800 text-center text-lg tracking-widest font-mono text-sm">
                             </div>
@@ -82,27 +90,27 @@
                         title="Enter a 10 digit mobile number starting with 6, 7, 8 or 9"
                         class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800">
                     <p id="mobile-error" class="hidden mt-1.5 text-xs font-semibold text-red-600"></p>
-                    <p class="mt-1.5 text-xs text-slate-400">10 digits, starting with 6, 7, 8 or 9.</p>
+                    <p class="mt-1.5 text-xs text-slate-400">{{ t.mobile_hint }}</p>
                 </div>
 
                 <input type="hidden" id="fingerprint_enabled_value" name="fingerprint_enabled" value="true">
 
                 <div id="fingerprint-block">
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Fingerprint <span id="fingerprint-required-mark" class="text-red-500">*</span></label>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5" >{{ t.fingerprint }} <span id="fingerprint-required-mark" class="text-red-500">*</span></label>
                     <div id="fingerprint-section" class="space-y-3">
                         <button type="button" id="add-fingerprint-btn"
                             class="w-full py-3.5 rounded-xl border-2 border-dashed border-cyan-300 hover:border-cyan-500 text-cyan-700 hover:text-cyan-800 font-semibold transition flex items-center justify-center gap-2 bg-cyan-50 hover:bg-cyan-100 shadow-sm hover:shadow-md">
                             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/>
                             </svg>
-                            <span class="text-base">+ Add Fingerprint</span>
+                            <span class="text-base">{{ t.add_fingerprint }}</span>
                         </button>
                         <div id="fingerprint-status" class="hidden">
                             <div class="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200">
                                 <svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
                                 </svg>
-                                <span class="text-sm font-medium text-emerald-700">Fingerprint added successfully</span>
+                                <span class="text-sm font-medium text-emerald-700">{{ t.fingerprint_added }}</span>
                             </div>
                         </div>
                     </div>
@@ -111,15 +119,23 @@
 
                 </div>
 
-                <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Face (Entry Gate Camera) <span class="text-red-500">*</span></label>
+                <div id="face-block">
+                    <div class="flex items-center justify-between gap-3 mb-2">
+                        <label class="block text-sm font-semibold text-slate-700">{{ t.face_camera }} <span id="face-required-mark" class="text-red-500">*</span></label>
+                        <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer select-none">
+                            <input id="face_enabled" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-violet-600 focus:ring-violet-400" checked>
+                            <span>Require face</span>
+                        </label>
+                    </div>
+                    <input type="hidden" id="face_enabled_value" name="face_enabled" value="true">
+                    <p id="face-optional-note" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">Face registration disabled. You can register without face.</p>
                     <div id="face-section" class="space-y-3">
                         <button type="button" id="add-face-btn"
                             class="w-full py-3.5 rounded-xl border-2 border-dashed border-violet-300 hover:border-violet-500 text-violet-700 hover:text-violet-800 font-semibold transition flex items-center justify-center gap-2 bg-violet-50 hover:bg-violet-100 shadow-sm hover:shadow-md">
                             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.121 17.804A9 9 0 1118.88 17.8M15 11a3 3 0 11-6 0 3 3 0 016 0zm6 2a9 9 0 01-9 9m0 0a9 9 0 01-9-9m9 9v-2"/>
                             </svg>
-                            <span class="text-base">+ Register Face (Live Auto Capture)</span>
+                            <span class="text-base">+ {{ t.register_face }} (Live Auto Capture)</span>
                         </button>
                         <p class="text-xs text-slate-500">Camera IP is auto-detected (default: 10.41.141.231). Live preview uses real face detection; green box + 2 seconds still = auto capture & save.</p>
 
@@ -157,7 +173,7 @@
             <div class="mt-6 pt-5 border-t border-slate-100 text-center">
                 <p class="text-sm text-slate-600">
                     Already registered?
-                    <a href="{{ url_for('login') }}" class="font-semibold text-cyan-600 hover:text-cyan-700 hover:underline">Sign In</a>
+                    <a href="{{ url_for('login') }}" class="font-semibold text-cyan-600 hover:text-cyan-700 hover:underline">{{ t.sign_in }}</a>
                 </p>
             </div>
         </div>
@@ -179,6 +195,11 @@
             const fingerprintBlock = document.getElementById('fingerprint-block');
             const fingerprintOptionalNote = document.getElementById('fingerprint-optional-note');
             const fingerprintRequiredMark = document.getElementById('fingerprint-required-mark');
+            const faceEnabledInput = document.getElementById('face_enabled');
+            const faceEnabledValue = document.getElementById('face_enabled_value');
+            const faceBlock = document.getElementById('face-block');
+            const faceOptionalNote = document.getElementById('face-optional-note');
+            const faceRequiredMark = document.getElementById('face-required-mark');
                         // Only initialize fingerprint functionality if we're on the main registration form
             if (addFingerprintBtn && createAccountBtn) {
                 let fingerprintAdded = false;
@@ -189,6 +210,9 @@
 
                 function fingerprintRequired() {
                     return !fingerprintEnabledInput || fingerprintEnabledInput.checked;
+                }
+                function faceRequired() {
+                    return !faceEnabledInput || faceEnabledInput.checked;
                 }
 
                 function applyFingerprintToggle() {
@@ -216,14 +240,41 @@
                         fingerprintIdInput.value = '';
                         fingerprintStatus.classList.add('hidden');
                         addFingerprintBtn.classList.remove('hidden');
-                        addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                        addFingerprintBtn.innerHTML = '{{ t.add_fingerprint }}';
+                    }
+                    updateCreateAccountState();
+                }
+
+                function applyFaceToggle() {
+                    const required = faceRequired();
+                    if (faceEnabledValue) faceEnabledValue.value = required ? 'true' : 'false';
+                    if (faceBlock) faceBlock.classList.toggle('opacity-60', !required);
+                    if (faceOptionalNote) faceOptionalNote.classList.toggle('hidden', required);
+                    if (faceRequiredMark) faceRequiredMark.classList.toggle('hidden', !required);
+                    if (addFaceBtn) {
+                        addFaceBtn.disabled = !required;
+                        addFaceBtn.classList.toggle('pointer-events-none', !required);
+                        addFaceBtn.classList.toggle('cursor-not-allowed', !required);
+                    }
+                    if (!required) {
+                        faceAdded = false;
+                        faceAddedInput.value = 'false';
+                        faceEnrollActive = false;
+                        stopFacePreviewPolling();
+                        if (faceStatus) faceStatus.classList.add('hidden');
+                        const badge = document.getElementById('face-preview-badge');
+                        const msg = document.getElementById('face-preview-msg');
+                        if (badge) { badge.textContent = 'OPTIONAL'; badge.className = 'absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-500 text-white shadow'; }
+                        if (msg) { msg.textContent = 'Face registration is optional (disabled).'; msg.className = 'mt-2 text-xs font-semibold text-slate-600'; }
+                    } else {
+                        startFacePreviewPolling();
                     }
                     updateCreateAccountState();
                 }
 
                 function updateCreateAccountState() {
                     const fpOk = !fingerprintRequired() || fingerprintAddedInput.value === 'true';
-                    const faceOk = faceAddedInput && faceAddedInput.value === 'true';
+                    const faceOk = !faceRequired() || (faceAddedInput && faceAddedInput.value === 'true');
                     createAccountBtn.disabled = !(fpOk && faceOk);
                     createAccountBtn.classList.toggle('opacity-50', !(fpOk && faceOk));
                     createAccountBtn.classList.toggle('cursor-not-allowed', !(fpOk && faceOk));
@@ -232,7 +283,11 @@
                 if (fingerprintEnabledInput) {
                     fingerprintEnabledInput.addEventListener('change', applyFingerprintToggle);
                 }
+                if (faceEnabledInput) {
+                    faceEnabledInput.addEventListener('change', applyFaceToggle);
+                }
                 applyFingerprintToggle();
+                applyFaceToggle();
 
                 // Hardware fingerprint enrollment
                 addFingerprintBtn.addEventListener('click', async function() {
@@ -357,7 +412,7 @@
                         fingerprintStatus.classList.remove('hidden');
                         addFingerprintBtn.classList.remove('hidden');
                         addFingerprintBtn.disabled = false;
-                        addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                        addFingerprintBtn.innerHTML = '{{ t.add_fingerprint }}';
                         return;
                     }
                 }
@@ -450,7 +505,7 @@
                                     fingerprintEnrollmentToken = null;
                                     addFingerprintBtn.classList.remove('hidden');
                                     addFingerprintBtn.disabled = false;
-                                    addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                                    addFingerprintBtn.innerHTML = '{{ t.add_fingerprint }}';
                                     return;
                                 } else {
                                     // Handle other error cases
@@ -468,7 +523,7 @@
                                     fingerprintStatus.classList.remove('hidden');
                                     addFingerprintBtn.classList.remove('hidden');
                                     addFingerprintBtn.disabled = false;
-                                    addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                                    addFingerprintBtn.innerHTML = '{{ t.add_fingerprint }}';
                                     return;
                                 }
                             }
@@ -497,7 +552,7 @@
                     fingerprintStatus.classList.remove('hidden');
                     addFingerprintBtn.classList.remove('hidden');
                     addFingerprintBtn.disabled = false;
-                    addFingerprintBtn.innerHTML = '+ Add Fingerprint';
+                    addFingerprintBtn.innerHTML = '{{ t.add_fingerprint }}';
                     return;
                 }
 
@@ -752,7 +807,7 @@
                     } catch (error) {
                         faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face Enrollment Failed</span><span class="text-xs text-red-600 block">' + (error.message || 'Check server/camera.') + '</span></div></div>';
                         faceStatus.classList.remove('hidden');
-                        addFaceBtn.classList.remove('hidden'); addFaceBtn.disabled = false; addFaceBtn.innerHTML = '+ Register Face (Live Auto Capture)';
+                        addFaceBtn.classList.remove('hidden'); addFaceBtn.disabled = false; addFaceBtn.innerHTML = '+ {{ t.register_face }} (Live Auto Capture)';
                     }
                 }
 
@@ -794,7 +849,7 @@
                         faceLastFrameB64 = b64;
                         const analysis = await analyzeLiveFrame(b64);
                         // show preview but do not auto-capture unless enrollment active
-                        setFacePreview(!!analysis.ok, (analysis.message || 'Live camera preview') + ' (Click Register Face to auto-capture)', b64, analysis);
+                        setFacePreview(!!analysis.ok, (analysis.message || 'Live camera preview') + ' (Click {{ t.register_face }} to auto-capture)', b64, analysis);
                         const urlText = document.getElementById('face-camera-url');
                         if (urlText && faceCameraConfig && faceCameraConfig.ip_address) urlText.textContent = 'Camera: ' + faceCameraConfig.ip_address + ' (live)';
                     } catch (e) {
