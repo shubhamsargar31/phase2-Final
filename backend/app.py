@@ -814,6 +814,15 @@ def dashboard():
     )
     pending_denial = db.get_denial(user_id)
 
+    concession = None
+    active_concession = None
+    try:
+        concession = db.get_user_concession(user_id)
+        active_concession = db.get_active_concession_for_user(user_id)
+    except Exception:
+        concession = None
+        active_concession = None
+
     return render_template(
         'dashboard.html',
         user=user,
@@ -829,7 +838,9 @@ def dashboard():
         active_travel=active_travel,
         min_balance=svc.MINIMUM_BALANCE,
         blocked_max_id=blocked_max_id,
-        pending_denial=pending_denial
+        pending_denial=pending_denial,
+        concession=concession,
+        active_concession=active_concession
     )
 
 
@@ -1096,6 +1107,22 @@ def operator_dashboard():
     face_pending = _read_face_pending()
     face_enrollment_active = bool(face_pending and face_pending.get('enrollment_active') and (time.time() - float(face_pending.get('timestamp', 0) or 0) <= FACE_ENROLL_TIMEOUT))
 
+    concessions = []
+    concession_rows = []
+    try:
+        concessions = db.get_concessions() or []
+        for c in concessions:
+            row = dict(c)
+            u = db.get_user_by_id(c.get('user_id'))
+            row['user_name'] = (u.get('name') if u else 'Unknown')
+            row['user_email'] = (u.get('email') if u else '')
+            concession_rows.append(row)
+    except Exception:
+        concessions = []
+        concession_rows = []
+    student_concessions = [r for r in concession_rows if (r.get('category') or '').upper() == 'STUDENT']
+    senior_concessions = [r for r in concession_rows if (r.get('category') or '').upper() == 'SENIOR']
+
     return render_template(
         'operator.html',
         stations=stations,
@@ -1111,7 +1138,10 @@ def operator_dashboard():
         fraud_reports=fraud_reports,
         fare_preview=fare_preview or 0,
         face_enrollment_active=face_enrollment_active,
-        operator_name=session.get('operator_name', 'Operator')
+        operator_name=session.get('operator_name', 'Operator'),
+        concession_rows=concession_rows,
+        student_concessions=student_concessions,
+        senior_concessions=senior_concessions
     )
 
 
@@ -3263,6 +3293,61 @@ def api_sync_audit():
         'fingerprints': db.find_unsynced_fingerprints()
     })
 
+@app.route('/api/gate/bootstrap', methods=['GET'])
+def api_gate_bootstrap():
+    # Offline-first bootstrap: gate downloads auth/cache snapshot for local decisions.
+    device_id = request.args.get('device_id')
+    gate_type = (request.args.get('gate_type') or '').upper()
+    station_id = request.args.get('station_id')
+    try:
+        station_id = int(station_id) if station_id is not None and str(station_id) != '' else None
+    except Exception:
+        station_id = None
+    data = db.get_gate_bootstrap(device_id=device_id, gate_type=gate_type, station_id=station_id)
+    data['offline_mode_supported'] = True
+    data['server_online'] = True
+    return jsonify(data)
+
+
+@app.route('/api/gate/sync', methods=['POST'])
+def api_gate_sync():
+    # Receive offline gate transactions (idempotent) and return fresh bootstrap.
+    payload = request.get_json(silent=True) or {}
+    device_id = payload.get('device_id') or request.args.get('device_id')
+    gate_type = (payload.get('gate_type') or request.args.get('gate_type') or '').upper()
+    station_id = payload.get('station_id') or request.args.get('station_id')
+    try:
+        station_id = int(station_id) if station_id is not None and str(station_id) != '' else None
+    except Exception:
+        station_id = None
+    events = payload.get('events') or payload.get('transactions') or []
+    if isinstance(events, dict):
+        events = [events]
+    if not isinstance(events, list):
+        return jsonify({'success': False, 'message': 'events must be a list'}), 400
+
+    results = db.apply_offline_gate_events(events)
+    applied = sum(1 for r in results if r.get('success') and r.get('applied'))
+    duplicates = sum(1 for r in results if r.get('duplicate'))
+    rejected = sum(1 for r in results if not r.get('success'))
+
+    if events:
+        db.add_log('INFO', f"OFFLINE SYNC RECEIVED: device={device_id} events={len(events)} applied={applied} duplicates={duplicates} rejected={rejected}", device_id)
+
+    bootstrap = db.get_gate_bootstrap(device_id=device_id, gate_type=gate_type, station_id=station_id)
+    return jsonify({
+        'success': True,
+        'device_id': device_id,
+        'received': len(events),
+        'applied': applied,
+        'duplicates': duplicates,
+        'rejected': rejected,
+        'results': results,
+        'bootstrap': bootstrap,
+        'server_time': bootstrap.get('server_time')
+    })
+
+
 
 @app.route('/api/sync/defer', methods=['POST'])
 def api_sync_defer():
@@ -3541,5 +3626,68 @@ def api_face_camera_ip_set():
     return jsonify({'status':'success','ip_address':ip,'stream_url':f'http://{ip}/stream','capture_url':f'http://{ip}/capture'})
 
 
+
+
+@app.route('/concession/apply', methods=['POST'])
+def concession_apply():
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+    user_id = session['user_id']
+    user = db.get_user_by_id(user_id)
+    if not user:
+        session.clear()
+        return redirect(url_for('login'))
+    try:
+        rec, err = db.create_concession_application(user_id, request.form, request.files)
+    except Exception as e:
+        rec, err = None, f'Could not submit concession application: {str(e)}'
+    if err:
+        flash(err, 'error')
+        return redirect(url_for('dashboard') + '#concession')
+    db.add_log('INFO', f"CONCESSION APPLIED: user={user_id} category={rec.get('category')} id={rec.get('id')}")
+    flash('Concession application submitted. Status: PENDING (operator approval required).', 'success')
+    return redirect(url_for('dashboard') + '#concession')
+
+
+@app.route('/concession/document/<concession_id>/<doc_type>')
+def concession_document(concession_id, doc_type):
+    # operator can view any; passenger can view own
+    rec = db.get_concession_by_id(concession_id)
+    if not rec:
+        return jsonify({'status': 'error', 'message': 'Not found'}), 404
+    if 'operator' not in session:
+        if 'user_id' not in session or str(session.get('user_id')) != str(rec.get('user_id')):
+            return jsonify({'status': 'error', 'message': 'Unauthorized'}), 403
+    fname = None
+    if doc_type == 'student_id':
+        fname = rec.get('student_id_card_file')
+    elif doc_type == 'bonafide':
+        fname = rec.get('bonafide_file')
+    elif doc_type == 'age_proof':
+        fname = rec.get('age_proof_file')
+    if not fname:
+        return jsonify({'status': 'error', 'message': 'Document not found'}), 404
+    path = os.path.join(db.CONCESSION_DOCS_DIR, fname)
+    if not os.path.exists(path):
+        return jsonify({'status': 'error', 'message': 'File missing'}), 404
+    return send_file(path)
+
+
+@app.route('/operator/concession/<concession_id>/<action>', methods=['POST'])
+def operator_concession_action(concession_id, action):
+    if 'operator' not in session:
+        return redirect(url_for('operator_login'))
+    reviewer = session.get('operator', 'operator')
+    remarks = (request.form.get('remarks') or '').strip()
+    try:
+        rec, err = db.review_concession(concession_id, action, reviewer=reviewer, remarks=remarks)
+    except Exception as e:
+        rec, err = None, str(e)
+    if err:
+        flash(err, 'error')
+        return redirect(url_for('operator_dashboard') + '#concessions')
+    db.add_log('INFO', f"CONCESSION {action.upper()}: id={concession_id} user={rec.get('user_id')} status={rec.get('status')} by={reviewer}")
+    flash(f'Concession {action.lower()}d successfully.', 'success')
+    return redirect(url_for('operator_dashboard') + '#concessions')
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=True, threaded=True)

@@ -59,6 +59,44 @@ def calculate_fare(from_station_id, to_station_id):
     return db.get_fare(from_station_id, to_station_id)
 
 
+def calculate_fare_with_concession(user_id, from_station_id, to_station_id):
+    """Calculate fare and apply approved concession (if any) once per journey."""
+    original = float(calculate_fare(from_station_id, to_station_id) or 0)
+    result = {
+        'original_fare': original,
+        'discount_percent': 0,
+        'discount_amount': 0.0,
+        'final_fare': original,
+        'concession_applied': False,
+        'concession_category': None,
+        'concession_id': None,
+        'concession_name': None,
+    }
+    try:
+        concession = db.get_active_concession_for_user(user_id)
+    except Exception:
+        concession = None
+    if not concession:
+        return result
+    percent = float(concession.get('discount_percent') or 0)
+    if percent <= 0:
+        return result
+    discount_amount = round((original * percent) / 100.0, 2)
+    final_fare = round(original - discount_amount, 2)
+    if final_fare < 0:
+        final_fare = 0.0
+    result.update({
+        'discount_percent': percent,
+        'discount_amount': discount_amount,
+        'final_fare': final_fare,
+        'concession_applied': True,
+        'concession_category': concession.get('category'),
+        'concession_id': concession.get('id'),
+        'concession_name': concession.get('full_name'),
+    })
+    return result
+
+
 # ---------------- TRAVEL TIME ANOMALY SERVICE ----------------
 def _station_line_index(station_id):
     try:
@@ -313,7 +351,14 @@ def do_exit(user_id, station_name=None, station_id=None):
 
     from_id = active['from_station_id']
     from_name = active['from_station']
-    fare = calculate_fare(from_id, station_id)
+    fare_info = calculate_fare_with_concession(user_id, from_id, station_id)
+    fare = fare_info['final_fare']
+    original_fare = fare_info['original_fare']
+    discount_amount = fare_info['discount_amount']
+    discount_percent = fare_info['discount_percent']
+    concession_applied = fare_info['concession_applied']
+    concession_category = fare_info.get('concession_category')
+    concession_id = fare_info.get('concession_id')
     time_check = evaluate_travel_time(active, station_id)
 
     w = db.get_wallet(user_id)
@@ -389,7 +434,10 @@ def do_exit(user_id, station_name=None, station_id=None):
             'beep': 'error'
         }
 
-    debit_res = wallet_debit(user_id, fare, f'Ticket {from_name} -> {station_name}')
+    fare_desc = f'Ticket {from_name} -> {station_name}'
+    if concession_applied:
+        fare_desc += f' (Concession {concession_category} {int(discount_percent)}%: Rs.{original_fare:.0f} - Rs.{discount_amount:.0f} = Rs.{fare:.0f})'
+    debit_res = wallet_debit(user_id, fare, fare_desc)
     if not debit_res['success']:
         return {
             'status': 'denied',
@@ -402,7 +450,7 @@ def do_exit(user_id, station_name=None, station_id=None):
         }
 
     db.complete_travel(active['id'], station_name, station_id, fare)
-    db.add_log('INFO', f"EXIT: {user['name']} {from_name}->{station_name} Fare Rs.{int(fare)}")
+    db.add_log('INFO', f"EXIT: {user['name']} {from_name}->{station_name} Fare Rs.{int(fare)}" + (f" (concession {concession_category} {int(discount_percent)}%)" if concession_applied else ""))
 
     new_bal = debit_res['new_balance']
     return {
@@ -414,6 +462,12 @@ def do_exit(user_id, station_name=None, station_id=None):
         'from': from_name,
         'to': station_name,
         'fare': fare,
+        'original_fare': original_fare,
+        'discount_amount': discount_amount,
+        'discount_percent': discount_percent,
+        'concession_applied': concession_applied,
+        'concession_category': concession_category,
+        'concession_id': concession_id,
         'gate_open': True,
         'led': 'green',
         'beep': 'success'
