@@ -15,7 +15,20 @@
         ::-webkit-scrollbar-track { background: rgba(148, 163, 184, 0.1); }
         ::-webkit-scrollbar-thumb { background: rgba(16, 185, 129, 0.5); border-radius: 10px; }
         ::-webkit-scrollbar-thumb:hover { background: rgba(16, 185, 129, 0.75); }
+            /* qt-clean-override */
+        body { background:#0a0d10 !important; color:#f3f6f8; }
+        .rail-gradient { background: linear-gradient(180deg, rgba(0,0,0,.72), rgba(0,0,0,.82)), url('{{ url_for("static", filename="images/metro-station.jpg") }}') center/cover fixed no-repeat !important; }
+        .btn-primary, .text-white.bg-gradient-to-r { background:#ef7a1a !important; }
+        .rounded-3xl.shadow-2xl.p-8.border{background:#141a1f !important; border-color:#2a343c !important; color:#f3f6f8;}
+        .rounded-2xl.border.bg-white{background:#141a1f !important;}
+        .bg-white{background-color:#141a1f !important; color:#f3f6f8 !important;}
+        .bg-slate-50,.bg-gray-50,.bg-sky-50,.bg-indigo-50{background-color:#10161a !important;}
+        .text-slate-800,.text-gray-800,.text-slate-900,.text-slate-700{color:#f3f6f8 !important;}
+        .text-slate-600,.text-slate-500,.text-gray-600,.text-gray-500{color:#9aa8b3 !important;}
+        .border-slate-200,.border-gray-200,.border-slate-100,.border-white\/30{border-color:#2a343c !important;}
+        input,select,textarea{background-color:#0f1418 !important;color:#f3f6f8 !important;border-color:#34424d !important;}
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
 </head>
 <body class="bg-slate-100 min-h-screen">
     <nav class="sticky top-0 z-50 bg-gradient-to-r from-slate-900 via-teal-900 to-emerald-900 text-white shadow-xl backdrop-blur-md">

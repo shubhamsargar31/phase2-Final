@@ -6,60 +6,83 @@
     <title>{{ t.app_name }} - {{ t.dashboard_title }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
     <style>
         html { overflow-y: auto; scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
         html, body { overflow-x: hidden; }
-        body { font-family: 'Inter', sans-serif; min-height: 100vh; height: auto; display: flex; flex-direction: column; }
+        body { font-family: 'Inter', sans-serif; min-height: 100vh; height: auto; display: flex; flex-direction: column; background:#0a0d10; color:#f3f6f8; }
         #main-content { flex: 1; }
-        .dash-bg { background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 50%, #f0fdf4 100%); }
-        .dash-bg::before {
-            content: "";
-            position: fixed; inset: 0;
-            background-image:
-                radial-gradient(circle at 20% 10%, rgba(34,211,238,0.12) 0, transparent 40%),
-                radial-gradient(circle at 80% 90%, rgba(139,92,246,0.10) 0, transparent 45%);
-            pointer-events: none;
-            z-index: 0;
-        }
+        .dash-bg { background: #0a0d10; }
+        .dash-bg::before { display:none; }
         .scroll-wrap { position: relative; z-index: 1; }
-        /* Custom scrollbar */
         ::-webkit-scrollbar { width: 10px; height: 10px; }
-        ::-webkit-scrollbar-track { background: rgba(148, 163, 184, 0.1); }
-        ::-webkit-scrollbar-thumb { background: rgba(6, 182, 212, 0.5); border-radius: 10px; }
-        ::-webkit-scrollbar-thumb:hover { background: rgba(6, 182, 212, 0.75); }
+        ::-webkit-scrollbar-track { background: #11171c; }
+        ::-webkit-scrollbar-thumb { background: #3a4650; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #ef7a1a; }
+        .from-amber-500.via-orange-500.to-red-500 { background: linear-gradient(135deg,#1a242b 0%, #1f2d35 55%, #7a3d10 140%) !important; }
+        .text-indigo-600,.text-sky-700,.text-cyan-700,.text-blue-600,.text-cyan-600 { color:#ff8a2a !important; }
+        .bg-indigo-50,.bg-sky-50,.bg-cyan-50,.bg-violet-50,.bg-purple-50,.bg-emerald-50,.bg-green-50,.bg-blue-50 { background-color:#161d23 !important; }
+        .border-cyan-100,.border-violet-100,.border-emerald-100,.border-blue-100,.border-indigo-100 { border-color:#2a343c !important; }
+        .from-cyan-50,.from-violet-50,.from-emerald-50,.from-blue-50,.to-blue-50,.to-purple-50,.to-green-50 { --tw-gradient-from:#161d23 !important; --tw-gradient-to:#161d23 !important; }
+        .bg-cyan-500,.bg-violet-500,.bg-emerald-500,.bg-blue-500,.from-blue-500,.to-indigo-600,.from-blue-600,.to-cyan-600 { background:#ef7a1a !important; background-image:none !important; }
+        .text-emerald-700,.text-amber-600,.text-emerald-600 { color:#ffb06a !important; }
+        .text-purple-700 { color:#ff8a2a !important; }
+        .metro-banner { background: linear-gradient(90deg, rgba(0,0,0,.82), rgba(0,0,0,.45)), url('{{ url_for("static", filename="images/img1.webp") }}') center/cover no-repeat; border-radius: 20px; padding: 28px 28px; color:#fff; margin-bottom: 24px; border:1px solid #2a343c; box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+        .metro-banner .kicker { display:inline-flex; align-items:center; gap:8px; font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:#ffd7b0; margin-bottom:10px; }
+        .metro-banner .kicker::before{content:"";width:22px;height:2px;background:#ef7a1a;border-radius:2px;}
+        .metro-banner h2 { margin:0; font-size:28px; font-weight:800; letter-spacing:-.01em; }
+        .metro-banner p { margin:8px 0 0; color:rgba(255,255,255,.86); font-size:14px; max-width:720px; line-height:1.7; }
+
+        .bg-white{background-color:#141a1f !important; color:#f3f6f8 !important;}
+        .bg-slate-50,.bg-gray-50{background-color:#10161a !important;}
+        .text-slate-800,.text-gray-800,.text-slate-900{color:#f3f6f8 !important;}
+        .text-slate-600,.text-slate-500,.text-gray-600,.text-gray-500{color:#9aa8b3 !important;}
+        .border-slate-200,.border-gray-200,.border-slate-100{border-color:#2a343c !important;}
+        .shadow-sm,.shadow-md,.shadow-lg,.shadow-xl{box-shadow:0 8px 24px rgba(0,0,0,.25) !important;}
+        input,select,textarea{background-color:#0f1418 !important;color:#f3f6f8 !important;border-color:#34424d !important;}
+        table{color:#e6edf2;}
+        thead, .bg-slate-100{background:#10161a !important;}
+        #main-content > .metro-banner { margin-top: 4px; }
+        .rounded-3xl, .rounded-2xl { min-width: 0; }
+        .grid > * { min-width: 0; }
+        @media (min-width: 1024px) {
+            #main-content { padding-left: 28px; padding-right: 28px; }
+        }
     </style>
 </head>
 <body class="dash-bg min-h-screen">
-    <nav class="sticky top-0 z-50 bg-gradient-to-r from-slate-900 via-blue-900 to-cyan-800 text-white shadow-xl backdrop-blur-md scroll-wrap">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-16">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center border border-white/20">
-                        <svg class="w-5 h-5 text-cyan-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+    <nav class="sticky top-0 z-50 text-white scroll-wrap" style="background:#11171c;border-bottom:1px solid #2a343c;box-shadow:0 4px 18px rgba(0,0,0,.28);">
+        <div class="w-full px-4 sm:px-6 lg:px-8" style="max-width:1480px;margin:0 auto;">
+            <div class="flex items-center justify-between h-16 gap-4">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style="background:#ef7a1a;color:#fff;">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <rect x="4" y="3" width="16" height="16" rx="3" stroke-width="2"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 17l2-2m4 2l2-2M8 7h8"/>
                         </svg>
                     </div>
-                    <div>
-                        <h1 class="font-extrabold text-lg tracking-tight">QTICK</h1>
-                        <p class="text-xs text-cyan-200/70 -mt-0.5">{{ t.app_tagline }}</p>
+                    <div class="min-w-0">
+                        <h1 class="font-extrabold text-lg tracking-tight leading-tight" style="color:#fff;margin:0;">QTICK</h1>
+                        <p class="text-xs truncate" style="color:rgba(255,255,255,.68);margin:2px 0 0;">{{ t.app_tagline }}</p>
                     </div>
                 </div>
-                <div class="flex items-center gap-4">
-                    <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" class="px-2 py-1 rounded-lg bg-white/10 border border-white/20">
+                <div class="flex items-center gap-3 sm:gap-4 ml-auto">
+                    <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" style="margin:0;">
                         <input type="hidden" name="next" value="{{ request.full_path }}">
-                        <select name="lang" onchange="this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="bg-transparent text-[11px] text-white outline-none">
-                            {% for code in supported_langs %}<option value="{{ code }}" {% if current_lang==code %}selected{% endif %} class="text-slate-800">{{ lang_names[code] }}</option>{% endfor %}
+                        <select name="lang" onchange="this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="text-xs text-white outline-none" style="background:#0f1418;border:1px solid #34424d;border-radius:8px;padding:8px 10px;min-width:92px;">
+                            {% for code in supported_langs %}<option value="{{ code }}" {% if current_lang==code %}selected{% endif %} style="color:#111;">{{ lang_names[code] }}</option>{% endfor %}
                         </select>
                     </form>
-                    <div class="flex items-center gap-2">
-                        <div class="w-9 h-9 rounded-full bg-cyan-500/20 border border-cyan-300/30 flex items-center justify-center font-bold text-sm">
+                    <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg" style="border:1px solid #2a343c;background:#161d23;">
+                        <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm" style="background:rgba(239,122,26,.18);border:1px solid rgba(239,122,26,.35);color:#ffb06a;">
                             {{ (user.name if user else '?')[:1]|upper }}
                         </div>
-                        <span class="hidden sm:inline text-sm font-medium">{{ user.name if user else 'Guest' }}</span>
+                        <span class="text-sm font-medium" style="color:#f3f6f8;">{{ user.name if user else 'Guest' }}</span>
                     </div>
-                    <a href="{{ url_for('logout') }}"
-                        class="px-3 py-1.5 rounded-lg text-sm font-medium bg-white/10 hover:bg-white/20 border border-white/10 transition">
+                    <a href="{{ url_for('logout') }}" class="inline-flex items-center justify-center px-4 py-2 rounded-lg text-sm font-semibold transition" style="background:#ef7a1a;color:#fff;border:1px solid #ef7a1a;white-space:nowrap;">
                         {{ t.logout }}
                     </a>
                 </div>
@@ -67,7 +90,7 @@
         </div>
     </nav>
 
-    <div id="main-content" class="scroll-wrap max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
+    <div id="main-content" class="scroll-wrap w-full mx-auto px-4 sm:px-6 lg:px-8 py-8" style="max-width:1480px;">
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
                 {% for category, message in messages %}
@@ -93,11 +116,10 @@
             </div>
         {% endif %}
 
-        <div class="mb-8 flex flex-wrap items-center justify-between gap-3">
-            <div>
-                <h2 class="text-2xl font-extrabold text-slate-800">{{ t.welcome.format(name=(user.name if user else '')) }} 👋</h2>
-                <p class="text-slate-500 text-sm mt-1">{{ t.welcome_sub }}</p>
-            </div>
+        <div class="metro-banner">
+            <div class="kicker">Passenger Dashboard</div>
+            <h2>{{ t.welcome.format(name=(user.name if user else '')) }}</h2>
+            <p>{{ t.welcome_sub }}</p>
         </div>
 
         {% if active_travel %}
@@ -119,7 +141,7 @@
             </div>
         {% endif %}
 
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6 items-start">
             <div class="lg:col-span-2 space-y-6">
                 <!-- Virtual Wallet Card -->
                 {% if wallet %}
@@ -205,28 +227,28 @@
                 </div>
                 {% else %}
                 <!-- Create Wallet Card -->
-                <div class="bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-600 rounded-3xl p-8 shadow-2xl text-white relative overflow-hidden">
-                    <div class="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2"></div>
-                    <div class="absolute bottom-0 left-0 w-48 h-48 bg-white/10 rounded-full blur-2xl translate-y-1/2 -translate-x-1/2"></div>
-                    
+                <div class="rounded-3xl p-8 shadow-2xl text-white relative overflow-hidden" style="background:linear-gradient(135deg,#161d23 0%,#1a2a2f 45%, #3a1f0d 100%);border:1px solid rgba(239,122,26,.35);box-shadow:0 14px 36px rgba(0,0,0,.35), 0 0 0 1px rgba(239,122,26,.08) inset;">
+                    <div style="position:absolute;right:-40px;top:-40px;width:180px;height:180px;border-radius:50%;background:rgba(239,122,26,.18);filter:blur(10px);"></div>
+                    <div style="position:absolute;left:-30px;bottom:-30px;width:140px;height:140px;border-radius:50%;background:rgba(255,138,42,.10);filter:blur(8px);"></div>
                     <div class="relative">
                         <div class="flex items-center gap-4 mb-6">
-                            <div class="w-16 h-16 rounded-2xl bg-white/20 flex items-center justify-center border border-white/30">
+                            <div class="w-16 h-16 rounded-2xl flex items-center justify-center" style="background:linear-gradient(135deg,#ef7a1a,#ff9a45);color:#fff;box-shadow:0 10px 22px rgba(239,122,26,.30);">
                                 <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
                                 </svg>
                             </div>
                             <div>
-                                <h3 class="text-2xl font-extrabold">Create Wallet</h3>
-                                <p class="text-sm text-white/80">Like PhonePe & Paytm</p>
+                                <p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#ffb06a;">Wallet Setup</p>
+                                <h3 class="text-2xl font-extrabold" style="color:#ffffff;margin:0;">Create Wallet</h3>
+                                <p class="text-sm" style="color:#c7d3db;margin-top:4px;">Set up your metro wallet for quick payments</p>
                             </div>
                         </div>
                         
-                        <p class="text-white/90 mb-6 text-sm leading-relaxed">
-                            Link your bank account to create a virtual wallet for seamless payments. Add money, pay for tickets, and track transactions - all in one place.
+                        <p class="mb-6 text-sm leading-relaxed" style="color:#d7e3ea;max-width:720px;">
+                            Link your bank account to create a virtual wallet for seamless payments. Add money, pay for tickets, and track transactions in one place.
                         </p>
                         
-                        <a href="{{ url_for('create_wallet') }}" class="inline-flex items-center gap-2 px-6 py-4 rounded-xl bg-white text-purple-700 font-bold hover:bg-white/90 transition shadow-lg">
+                        <a href="{{ url_for('create_wallet') }}" class="inline-flex items-center gap-2 px-6 py-4 rounded-xl font-bold transition" style="background:#ef7a1a;color:#fff;box-shadow:0 10px 24px rgba(239,122,26,.28);">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
                             </svg>
@@ -236,7 +258,7 @@
                 </div>
                 {% endif %}
 
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 items-stretch">
                     <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
                         <div class="flex items-center gap-2 mb-2">
                             <svg class="w-5 h-5 {% if is_travelling %}text-amber-500{% else %}text-slate-400{% endif %}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>

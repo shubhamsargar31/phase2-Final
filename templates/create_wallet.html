@@ -96,7 +96,20 @@
             50% { transform: translate(0, 100px) rotate(180deg); }
             75% { transform: translate(-50px, 50px) rotate(270deg); }
         }
+            /* qt-clean-override */
+        body { background:#0a0d10 !important; color:#f3f6f8; }
+        .rail-gradient { background: linear-gradient(180deg, rgba(0,0,0,.72), rgba(0,0,0,.82)), url('{{ url_for("static", filename="images/metro-station.jpg") }}') center/cover fixed no-repeat !important; }
+        .btn-primary, .text-white.bg-gradient-to-r { background:#ef7a1a !important; }
+        .rounded-3xl.shadow-2xl.p-8.border{background:#141a1f !important; border-color:#2a343c !important; color:#f3f6f8;}
+        .rounded-2xl.border.bg-white{background:#141a1f !important;}
+        .bg-white{background-color:#141a1f !important; color:#f3f6f8 !important;}
+        .bg-slate-50,.bg-gray-50,.bg-sky-50,.bg-indigo-50{background-color:#10161a !important;}
+        .text-slate-800,.text-gray-800,.text-slate-900,.text-slate-700{color:#f3f6f8 !important;}
+        .text-slate-600,.text-slate-500,.text-gray-600,.text-gray-500{color:#9aa8b3 !important;}
+        .border-slate-200,.border-gray-200,.border-slate-100,.border-white\/30{border-color:#2a343c !important;}
+        input,select,textarea{background-color:#0f1418 !important;color:#f3f6f8 !important;border-color:#34424d !important;}
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
 </head>
 <body class="min-h-screen py-8 px-4">
     <div class="floating-shapes">

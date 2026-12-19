@@ -5,38 +5,55 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ t.app_name }} - {{ t.passenger_registration }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
     <style>
         html, body { font-family: 'Inter', sans-serif; overflow-x: hidden; overflow-y: auto; }
-        body { min-height: 100vh; height: auto; }
-        .rail-gradient {
-            background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #0891b2 100%);
-        }
+        body { min-height: 100vh; height: auto; background:#f4f7f8; color:#0f2430; }
+        .rail-gradient { background: linear-gradient(180deg, rgba(0,0,0,.58), rgba(0,0,0,.78)), url('{{ url_for("static", filename="images/img2.jpg") }}') center/cover fixed no-repeat; }
+            /* qt-clean-override */
+        body { background:#0a0d10 !important; color:#f3f6f8; }
+        .rail-gradient { background: linear-gradient(180deg, rgba(0,0,0,.58), rgba(0,0,0,.78)), url('{{ url_for("static", filename="images/img2.jpg") }}') center/cover fixed no-repeat !important; }
+        .btn-primary, .text-white.bg-gradient-to-r { background:#ef7a1a !important; }
+        .rounded-3xl.shadow-2xl.p-8.border{background:#141a1f !important; border-color:#2a343c !important; color:#f3f6f8;}
+        .rounded-2xl.border.bg-white{background:#141a1f !important;}
+        .bg-white{background-color:#141a1f !important; color:#f3f6f8 !important;}
+        .bg-slate-50,.bg-gray-50,.bg-sky-50,.bg-indigo-50{background-color:#10161a !important;}
+        .text-slate-800,.text-gray-800,.text-slate-900,.text-slate-700{color:#f3f6f8 !important;}
+        .text-slate-600,.text-slate-500,.text-gray-600,.text-gray-500{color:#9aa8b3 !important;}
+        .border-slate-200,.border-gray-200,.border-slate-100,.border-white\/30{border-color:#2a343c !important;}
+        input,select,textarea{background-color:#0f1418 !important;color:#f3f6f8 !important;border-color:#34424d !important;}
     </style>
 </head>
-<body class="rail-gradient min-h-screen flex items-start sm:items-center justify-center p-4 py-8 sm:py-4">
-    <div class="w-full max-w-lg">
-        <div class="flex justify-end mb-2">
-            <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" class="px-2 py-1.5 rounded-xl bg-white/10 border border-white/20 backdrop-blur">
-                <input type="hidden" name="next" value="{{ request.full_path }}">
-                <select name="lang" onchange="this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="bg-transparent text-xs text-white outline-none">
-                    {% for code in supported_langs %}<option value="{{ code }}" {% if current_lang==code %}selected{% endif %} class="text-slate-800">{{ lang_names[code] }}</option>{% endfor %}
-                </select>
-            </form>
-        </div>
+<body class="rail-gradient min-h-screen p-0">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 24px;position:relative;z-index:2;">
+        <a href="{{ url_for('login') }}" class="inline-flex items-center gap-2 text-sm font-semibold text-white/90 hover:text-white" style="text-decoration:none;">
+            <span style="width:38px;height:38px;border-radius:10px;background:#ef7a1a;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:800;">Q</span>
+            <span style="color:#fff;font-size:18px;font-weight:800;letter-spacing:.01em;">QTICK</span>
+        </a>
+        <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" style="margin:0;">
+            <input type="hidden" name="next" value="{{ request.full_path }}">
+            <select name="lang" onchange="this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="lang-select" style="background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.2);color:#fff;">
+                {% for code in supported_langs %}<option value="{{ code }}" {% if current_lang==code %}selected{% endif %} class="text-slate-800">{{ lang_names[code] }}</option>{% endfor %}
+            </select>
+        </form>
+    </div>
+    <div class="flex items-start sm:items-center justify-center p-4 py-8 sm:py-4" style="min-height:calc(100vh - 72px);">
+    <div class="w-full max-w-2xl">
         <div class="text-center mb-6">
-            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white/10 backdrop-blur mb-3 border border-white/20">
-                <svg class="w-8 h-8 text-cyan-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/>
-                </svg>
-            </div>
-            <h1 class="text-2xl font-extrabold text-white tracking-tight">{{ t.app_name }}</h1>
-            <p class="text-cyan-200/80 mt-1 text-sm font-medium">{{ t.app_tagline }}</p>
+            <p class="inline-flex items-center gap-2 text-xs font-bold tracking-[.12em] uppercase text-orange-200 mb-3"><span style="width:24px;height:2px;background:#ef7a1a;border-radius:2px;display:inline-block;"></span>Passenger Registration</p>
+            <h1 class="text-3xl font-extrabold text-white tracking-tight">Create your QTICK account</h1>
+            <p class="text-white/80 mt-2 text-sm">Register to use biometric metro entry, wallet payments, and travel history.</p>
         </div>
 
-        <div class="bg-white/95 backdrop-blur rounded-3xl shadow-2xl p-8 border border-white/30">
-            <h2 class="text-2xl font-bold text-slate-800 mb-2 text-center">{{ t.passenger_registration }}</h2>
-            <p class="text-center text-sm text-slate-500 mb-6">{{ t.register_subtitle }}</p>
+        <div class="rounded-3xl shadow-2xl p-8 border" style="background:#141a1f;border-color:#2a343c;">
+            <div style="margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid #2a343c;">
+                <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#ff8a2a;">New Passenger</p>
+                <h2 class="text-2xl font-bold mb-2" style="color:#f3f6f8;margin:0 0 6px;">{{ t.passenger_registration }}</h2>
+                <p class="text-sm" style="color:#9aa8b3;margin:0;">{{ t.register_subtitle }}</p>
+            </div>
 
             {% with messages = get_flashed_messages(with_categories=true) %}
                 {% if messages %}
@@ -52,7 +69,7 @@
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Full Name</label>
                     <input type="text" name="name" required placeholder="Full Name"
-                        class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800">
+                        class="w-full px-4 py-3 rounded-xl border outline-none transition" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" >
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">
@@ -61,20 +78,20 @@
                         <input type="email" name="email" id="email-input" required placeholder="name@example.com"
                             pattern="[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
                             title="Enter a valid email address, e.g. name@example.com"
-                            class="w-full px-3 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800 text-sm">
+                            class="w-full px-3 py-3 rounded-xl border outline-none transition text-sm" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" >
                         <p id="email-error" class="hidden mt-1.5 text-xs font-semibold text-red-600"></p>
                     </div>
                     <div>
                         <label class="block text-sm font-semibold text-slate-700 mb-1.5">OTP</label>
                         <div id="otp-section">
                             <button type="button" id="send-otp-btn" onclick="sendOTP()"
-                                class="w-full px-3 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-700 hover:to-blue-700 text-white font-semibold transition text-sm">
-                                {{ t.send_otp }}
+                                class="w-full px-3 py-3 rounded-xl text-white font-semibold transition text-sm" style="background:#ef7a1a;">
+                                Verify
                             </button>
                             <div id="otp-input-container" class="hidden mt-2">
                                 <input type="text" name="otp" id="otp-input" placeholder="{{ t.enter_otp }}" maxlength="6" inputmode="numeric"
                                     pattern="[0-9]{6}"
-                                    class="w-full px-3 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800 text-center text-lg tracking-widest font-mono text-sm">
+                                    class="w-full px-3 py-3 rounded-xl border outline-none transition text-center text-lg tracking-widest font-mono text-sm" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" >
                             </div>
                             <p id="otp-status" class="hidden"></p>
                         </div>
@@ -88,7 +105,7 @@
                     <input type="tel" name="mobile" id="mobile-input" required placeholder="98XXXXXXXX"
                         inputmode="numeric" maxlength="10" pattern="[6-9][0-9]{9}"
                         title="Enter a 10 digit mobile number starting with 6, 7, 8 or 9"
-                        class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800">
+                        class="w-full px-4 py-3 rounded-xl border outline-none transition" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" >
                     <p id="mobile-error" class="hidden mt-1.5 text-xs font-semibold text-red-600"></p>
                     <p class="mt-1.5 text-xs text-slate-400">{{ t.mobile_hint }}</p>
                 </div>
@@ -99,7 +116,7 @@
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5" >{{ t.fingerprint }} <span id="fingerprint-required-mark" class="text-red-500">*</span></label>
                     <div id="fingerprint-section" class="space-y-3">
                         <button type="button" id="add-fingerprint-btn"
-                            class="w-full py-3.5 rounded-xl border-2 border-dashed border-cyan-300 hover:border-cyan-500 text-cyan-700 hover:text-cyan-800 font-semibold transition flex items-center justify-center gap-2 bg-cyan-50 hover:bg-cyan-100 shadow-sm hover:shadow-md">
+                            class="w-full py-3.5 rounded-xl border-2 border-dashed font-semibold transition flex items-center justify-center gap-2 shadow-sm hover:shadow-md" style="border-color:#ef7a1a;color:#ff8a2a;background:#1a1511;">
                             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/>
                             </svg>
@@ -1060,6 +1077,7 @@
             });
         });
     </script>
+    </div>
 
 </body>
 </html>
