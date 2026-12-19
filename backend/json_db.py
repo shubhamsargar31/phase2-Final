@@ -1992,7 +1992,7 @@ def set_simulation_config(entry_id, exit_id):
 # SYSTEM LOGGING FUNCTIONS
 # ============================================================================
 
-def add_log(level, message):
+def add_log(level, message, source=None):
     """
     Add a log entry
     
@@ -2002,6 +2002,8 @@ def add_log(level, message):
     """
     logs = _read_json_file(LOGS_DB_PATH)
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if source:
+        message = f"{message} [{source}]"
     
     log = {
         'id': len(logs) + 1 if logs else 1,

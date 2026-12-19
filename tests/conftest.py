@@ -36,6 +36,11 @@ DB_FILES = {
     'DEVICES_DB_PATH': 'devices.json',
     'SIM_CONFIG_DB_PATH': 'simulation_config.json',
     'DENIALS_DB_PATH': 'denials.json',
+    'FRAUD_REPORTS_DB_PATH': 'fraud_reports.json',
+    'OFFLINE_GATE_EVENTS_DB_PATH': 'offline_gate_events.json',
+    'OFFLINE_SCANS_DB_PATH': 'offline_scans.json',
+    'CONCESSIONS_DB_PATH': 'concessions.json',
+    'PAYMENT_ORDERS_DB_PATH': 'payment_orders.json',
 }
 
 
@@ -52,8 +57,16 @@ def db_paths(tmp_path, monkeypatch):
     directory so the real database/ never sees those files either.
     """
     for attr, name in DB_FILES.items():
-        monkeypatch.setattr(json_db, attr, str(tmp_path / name))
+        if hasattr(json_db, attr):
+            monkeypatch.setattr(json_db, attr, str(tmp_path / name))
+        else:
+            # Keep test isolation even if path constant name differs.
+            monkeypatch.setattr(json_db, attr, str(tmp_path / name), raising=False)
     monkeypatch.setattr(json_db, 'DB_DIR', str(tmp_path))
+    if hasattr(json_db, 'CONCESSION_DOCS_DIR'):
+        monkeypatch.setattr(json_db, 'CONCESSION_DOCS_DIR', str(tmp_path / 'concession_docs'))
+    if hasattr(json_db, 'PENALTY_DOCS_DIR'):
+        monkeypatch.setattr(json_db, 'PENALTY_DOCS_DIR', str(tmp_path / 'penalty_docs'))
     monkeypatch.setattr(app_module, '__file__', str(tmp_path / 'runner' / 'app.py'))
     monkeypatch.setattr(app_module, 'FACE_ENROLL_FILE', str(tmp_path / 'pending_face_enrollment.json'))
     monkeypatch.setattr(app_module, 'FACE_RESULT_FILE', str(tmp_path / 'face_enrollment_result.json'))

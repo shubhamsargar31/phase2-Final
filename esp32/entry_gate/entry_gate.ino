@@ -11,6 +11,8 @@
 #include <SoftwareSerial.h>
 #include <Adafruit_Fingerprint.h>
 #include <Servo.h>
+#include <FS.h>
+#include <LittleFS.h>
 
 // ====================== CONFIGURATION ======================
 const char* WIFI_SSID     = "Samsung A22";  // तुमचा WiFi name update करा
@@ -54,6 +56,269 @@ const unsigned long CONFIG_CHECK_INTERVAL = 5000; // 5s (also picks up face-gate
 // on by the verification path in this sketch.
 const int DUPLICATE_CONFIDENCE_MIN = 60;
 
+
+// ================== OFFLINE-FIRST SUPPORT ==================
+const char* AUTH_CACHE_FILE = "/auth_cache.json";
+const char* PENDING_TXN_FILE = "/pending_txn.log";
+const unsigned long SYNC_INTERVAL_MS = 15000;
+unsigned long lastSyncAttempt = 0;
+unsigned long offlineEventSeq = 0;
+bool serverOnline = false;
+
+struct LocalAuth {
+  int fingerprint_id;
+  char user_id[24];
+  char name[40];
+  float balance;
+  bool wallet_active;
+  bool has_active_travel;
+  int active_from_station_id;
+  char active_from_station[32];
+  char active_entry_time[24];
+};
+
+static const int MAX_LOCAL_AUTH = 120;
+LocalAuth localAuth[MAX_LOCAL_AUTH];
+int localAuthCount = 0;
+float localMinBalance = 10.0;
+
+struct FareRule { int from_id; int to_id; float fare; };
+static const int MAX_FARES = 120;
+FareRule fareRules[MAX_FARES];
+int fareRuleCount = 0;
+
+struct StationRec { int id; char name[32]; };
+static const int MAX_STATIONS = 40;
+StationRec stationRecs[MAX_STATIONS];
+int stationRecCount = 0;
+
+String jsonEscape(const String& in) {
+  String out; out.reserve(in.length()+8);
+  for (size_t i=0;i<in.length();i++){ char c=in[i]; if(c=='\\' || c=='\"'){ out+='\\'; out+=c; } else if(c=='\n'){ out+="\\n"; } else if((uint8_t)c>=32){ out+=c; } }
+  return out;
+}
+
+String nowTimestamp() {
+  // No RTC on gate; use millis-based monotonic timestamp marker.
+  // Server keeps original string; if NTP/RTC absent this still gives unique ordering per boot.
+  unsigned long ms = millis();
+  return String("1970-01-01 00:00:00+ms") + String(ms);
+}
+
+String makeTxnUid(const String& action, int fingerprintId) {
+  offlineEventSeq++;
+  return DEVICE_ID + "-" + action + "-" + String(fingerprintId) + "-" + String(millis()) + "-" + String(offlineEventSeq);
+}
+
+void saveAuthCacheToFs(const String& payload) {
+  File f = LittleFS.open(AUTH_CACHE_FILE, "w");
+  if (!f) return;
+  f.print(payload);
+  f.close();
+}
+
+String loadAuthCacheFromFs() {
+  if (!LittleFS.exists(AUTH_CACHE_FILE)) return "";
+  File f = LittleFS.open(AUTH_CACHE_FILE, "r");
+  if (!f) return "";
+  String s = f.readString();
+  f.close();
+  return s;
+}
+
+const char* stationNameById(int id) {
+  for (int i=0;i<stationRecCount;i++) if (stationRecs[i].id==id) return stationRecs[i].name;
+  return "Unknown";
+}
+
+float fareFor(int fromId, int toId) {
+  for (int i=0;i<fareRuleCount;i++) if (fareRules[i].from_id==fromId && fareRules[i].to_id==toId) return fareRules[i].fare;
+  // fallback: same as backend rough default
+  if (fromId == toId) return 10.0;
+  int diff = abs(fromId - toId);
+  if (diff <= 0) diff = 1;
+  return 10.0 + (diff * 10.0);
+}
+
+LocalAuth* findLocalAuth(int fingerprintId) {
+  for (int i=0;i<localAuthCount;i++) if (localAuth[i].fingerprint_id == fingerprintId) return &localAuth[i];
+  return NULL;
+}
+
+void applyBootstrapJson(const String& json) {
+  DynamicJsonDocument doc(8192);
+  DeserializationError err = deserializeJson(doc, json);
+  if (err) { Serial.println("Bootstrap parse failed"); return; }
+  localMinBalance = doc["min_balance"] | 10.0;
+  localAuthCount = 0;
+  JsonArray fps = doc["fingerprints"].as<JsonArray>();
+  for (JsonObject fp : fps) {
+    if (localAuthCount >= MAX_LOCAL_AUTH) break;
+    LocalAuth &a = localAuth[localAuthCount++];
+    a.fingerprint_id = fp["fingerprint_id"] | 0;
+    String uid = String((const char*)(fp["user_id"] | ""));
+    String nm = String((const char*)(fp["name"] | "User"));
+    uid.toCharArray(a.user_id, sizeof(a.user_id));
+    nm.toCharArray(a.name, sizeof(a.name));
+    a.balance = fp["balance"] | 0.0;
+    a.wallet_active = fp["wallet_active"] | false;
+    a.has_active_travel = fp["has_active_travel"] | false;
+    a.active_from_station_id = fp["active_from_station_id"] | 0;
+    String fromName = String((const char*)(fp["active_from_station"] | ""));
+    String entryTime = String((const char*)(fp["active_entry_time"] | ""));
+    fromName.toCharArray(a.active_from_station, sizeof(a.active_from_station));
+    entryTime.toCharArray(a.active_entry_time, sizeof(a.active_entry_time));
+  }
+  fareRuleCount = 0;
+  JsonArray fares = doc["fares"].as<JsonArray>();
+  for (JsonObject fr : fares) {
+    if (fareRuleCount >= MAX_FARES) break;
+    fareRules[fareRuleCount].from_id = fr["from_station_id"] | 0;
+    fareRules[fareRuleCount].to_id = fr["to_station_id"] | 0;
+    fareRules[fareRuleCount].fare = fr["fare"] | 0.0;
+    fareRuleCount++;
+  }
+  stationRecCount = 0;
+  JsonArray sts = doc["stations"].as<JsonArray>();
+  for (JsonObject st : sts) {
+    if (stationRecCount >= MAX_STATIONS) break;
+    stationRecs[stationRecCount].id = st["id"] | 0;
+    String nm = String((const char*)(st["name"] | ""));
+    nm.toCharArray(stationRecs[stationRecCount].name, sizeof(stationRecs[stationRecCount].name));
+    stationRecCount++;
+  }
+  Serial.print("Offline auth cache loaded. users=");
+  Serial.print(localAuthCount);
+  Serial.print(" fares="); Serial.println(fareRuleCount);
+}
+
+bool bootstrapFromServer() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  HTTPClient http; WiFiClient client;
+  String url = String(SERVER_URL) + "/api/gate/bootstrap?device_id=" + DEVICE_ID + "&gate_type=" + GATE_TYPE + "&station_id=" + String(currentStationId);
+  http.begin(client, url);
+  http.setTimeout(7000);
+  int code = http.GET();
+  if (code != 200) { http.end(); return false; }
+  String payload = http.getString();
+  http.end();
+  if (payload.length() < 10) return false;
+  saveAuthCacheToFs(payload);
+  applyBootstrapJson(payload);
+  serverOnline = true;
+  return true;
+}
+
+void queueOfflineEvent(const String& jsonLine) {
+  File f = LittleFS.open(PENDING_TXN_FILE, "a");
+  if (!f) { Serial.println("Failed to open pending txn file"); return; }
+  f.println(jsonLine);
+  f.close();
+  Serial.println("Queued offline event locally: " + jsonLine);
+}
+
+int countPendingOfflineEvents() {
+  if (!LittleFS.exists(PENDING_TXN_FILE)) return 0;
+  File f = LittleFS.open(PENDING_TXN_FILE, "r"); if(!f) return 0;
+  int n=0; while(f.available()){ if(f.read()=='\n') n++; }
+  f.close(); return n;
+}
+
+bool syncPendingEvents() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (!LittleFS.exists(PENDING_TXN_FILE)) return bootstrapFromServer();
+
+  File f = LittleFS.open(PENDING_TXN_FILE, "r");
+  if (!f) return bootstrapFromServer();
+  String body = "{\"device_id\":\"" + DEVICE_ID + "\",\"gate_type\":\"" + GATE_TYPE + "\",\"station_id\":" + String(currentStationId) + ",\"events\":[";
+  bool first = true;
+  int count = 0;
+  while (f.available() && count < 30) {
+    String line = f.readStringUntil('\n'); line.trim();
+    if (line.length() < 5) continue;
+    if (!first) body += ",";
+    body += line;
+    first = false;
+    count++;
+  }
+  // keep rest
+  String rest = "";
+  while (f.available()) { String line=f.readStringUntil('\n'); if(line.length()>2){ rest += line + "\n"; } }
+  f.close();
+  body += "]}";
+
+  if (count == 0) { LittleFS.remove(PENDING_TXN_FILE); return bootstrapFromServer(); }
+
+  HTTPClient http; WiFiClient client;
+  String url = String(SERVER_URL) + "/api/gate/sync";
+  http.begin(client, url);
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(10000);
+  int code = http.POST(body);
+  if (code <= 0) { http.end(); serverOnline = false; return false; }
+  String resp = http.getString();
+  http.end();
+
+  DynamicJsonDocument doc(4096);
+  DeserializationError err = deserializeJson(doc, resp);
+  if (err || !(doc["success"] | false)) { serverOnline = false; return false; }
+
+  // remove synced events (we sent first N lines) and keep rest
+  if (rest.length() > 0) {
+    File wf = LittleFS.open(PENDING_TXN_FILE, "w");
+    if (wf) { wf.print(rest); wf.close(); }
+  } else {
+    LittleFS.remove(PENDING_TXN_FILE);
+  }
+
+  // apply returned bootstrap
+  if (!doc["bootstrap"].isNull()) {
+    String boot; serializeJson(doc["bootstrap"], boot);
+    saveAuthCacheToFs(boot);
+    applyBootstrapJson(boot);
+  } else {
+    bootstrapFromServer();
+  }
+  serverOnline = true;
+  Serial.print("Offline sync complete. sent="); Serial.println(count);
+  return true;
+}
+
+void syncIfOnline(bool force=false) {
+  unsigned long now = millis();
+  if (!force && (now - lastSyncAttempt < SYNC_INTERVAL_MS)) return;
+  lastSyncAttempt = now;
+  if (WiFi.status() != WL_CONNECTED) { serverOnline = false; return; }
+  if (!syncPendingEvents()) {
+    // try bootstrap only
+    if (bootstrapFromServer()) serverOnline = true;
+  }
+}
+
+bool offlineVerifyEntry(int fingerprintId) {
+  LocalAuth* a = findLocalAuth(fingerprintId);
+  if (!a) { Serial.println("OFFLINE DENY: fingerprint not in local cache"); return false; }
+  if (a->has_active_travel) { Serial.println("OFFLINE DENY: active travel exists"); return false; }
+  if (!a->wallet_active) { Serial.println("OFFLINE DENY: wallet not active"); return false; }
+  if (a->balance < localMinBalance) { Serial.println("OFFLINE DENY: insufficient balance"); return false; }
+
+  String ts = nowTimestamp();
+  String txnUid = makeTxnUid("ENTRY", fingerprintId);
+  String stationName = String(stationNameById(currentStationId));
+  String line = "{\"txn_uid\":\"" + txnUid + "\",\"action\":\"ENTRY\",\"gate_type\":\"ENTRY\",\"gate_id\":\"" + DEVICE_ID + "\",\"device_id\":\"" + DEVICE_ID + "\",\"fingerprint_id\":" + String(fingerprintId) + ",\"user_id\":\"" + String(a->user_id) + "\",\"station_id\":" + String(currentStationId) + ",\"station_name\":\"" + jsonEscape(stationName) + "\",\"timestamp\":\"" + ts + "\"}";
+  queueOfflineEvent(line);
+
+  // update local cache optimistically
+  a->has_active_travel = true;
+  a->active_from_station_id = currentStationId;
+  strncpy(a->active_from_station, stationName.c_str(), sizeof(a->active_from_station)-1);
+  a->active_from_station[sizeof(a->active_from_station)-1] = 0;
+  strncpy(a->active_entry_time, ts.c_str(), sizeof(a->active_entry_time)-1);
+  a->active_entry_time[sizeof(a->active_entry_time)-1] = 0;
+
+  Serial.println("OFFLINE ENTRY GRANTED for " + String(a->name));
+  return true;
+}
 // ================== FINGERPRINT TEMPLATE EXPORT ==================
 // The entry and exit gates hold physically different sensors, and the sensor's
 // own matcher cannot be taught across two devices. So the template captured
@@ -302,6 +567,22 @@ void setup()
     Serial.println("\nWiFi Connection Failed!");
   }
 
+  // Offline-first local storage
+  if (LittleFS.begin()) {
+    Serial.println("LittleFS mounted");
+    String cached = loadAuthCacheFromFs();
+    if (cached.length() > 10) { applyBootstrapJson(cached); Serial.println("Loaded offline auth cache from flash"); }
+  } else {
+    Serial.println("LittleFS mount failed - offline cache unavailable");
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    bootstrapFromServer();
+    syncPendingEvents();
+  } else {
+    Serial.println("OFFLINE MODE: using local cache only. New registrations disabled until server is online.");
+  }
+
   Serial.println("ENTRY GATE System Ready - Waiting for Finger...");
 }
 
@@ -335,6 +616,15 @@ void checkGateCommand() {
 
 void loop()
 {
+  // Periodic offline sync / bootstrap
+  static unsigned long lastWifiRetry = 0;
+  if (WiFi.status() != WL_CONNECTED && millis() - lastWifiRetry > 15000) {
+    lastWifiRetry = millis();
+    Serial.println("WiFi disconnected - trying reconnect (offline mode remains active)...");
+    WiFi.reconnect();
+  }
+  syncIfOnline(false);
+
   // Check for enrollment mode activation via Serial (for testing)
   if (Serial.available())
   {
@@ -577,7 +867,8 @@ void checkEnrollmentRequest()
 {
   if (WiFi.status() != WL_CONNECTED)
   {
-    Serial.println("WiFi not connected - skipping enrollment check");
+    Serial.println("OFFLINE: server unreachable - new registrations disabled, verification continues locally");
+    enrollmentMode = false;
     return;
   }
 
@@ -844,124 +1135,99 @@ void accessDenied()
 // ================== BACKEND VERIFICATION ==================
 void verifyWithBackend(int fingerprintId)
 {
-  Serial.println("=== VERIFYING WITH BACKEND ===");
+  Serial.println("=== VERIFYING WITH BACKEND (offline-first) ===");
   Serial.print("Fingerprint ID: ");
   Serial.println(fingerprintId);
-  
-  // Check WiFi connection
-  if (WiFi.status() != WL_CONNECTED)
+
+  if (WiFi.status() == WL_CONNECTED)
   {
-    Serial.println("WiFi not connected - attempting to reconnect...");
-    WiFi.disconnect();
-    delay(1000);
-    WiFi.reconnect();
-    delay(3000);
-    
-    if (WiFi.status() != WL_CONNECTED)
-    {
-      Serial.println("WiFi reconnection failed - denying access");
-      Serial.println("Please check WiFi connection");
-      accessDenied();
-      return;
+    HTTPClient http;
+    WiFiClient client;
+    String url = String(SERVER_URL) + "/api/fingerprint/verify";
+
+    Serial.println("Connecting to backend...");
+    Serial.print("URL: ");
+    Serial.println(url);
+
+    http.begin(client, url);
+    http.addHeader("Content-Type", "application/json");
+    http.setTimeout(6000);
+
+    StaticJsonDocument<256> doc;
+    doc["fingerprint_id"] = fingerprintId;
+    doc["action"] = "ENTRY";
+    doc["station_id"] = currentStationId;
+    doc["device_id"] = DEVICE_ID;
+    doc["offline_capable"] = true;
+    if (currentStationName.length() > 0) {
+      doc["station_name"] = currentStationName;
     }
-    Serial.println("WiFi reconnected successfully");
-    Serial.print("IP Address: ");
-    Serial.println(WiFi.localIP());
-  }
 
-  HTTPClient http;
-  WiFiClient client;
-  String url = String(SERVER_URL) + "/api/fingerprint/verify";
-  
-  Serial.println("Connecting to backend...");
-  Serial.print("URL: ");
-  Serial.println(url);
-  
-  http.begin(client, url);
-  http.addHeader("Content-Type", "application/json");
-  http.setTimeout(10000);
+    String jsonString;
+    serializeJson(doc, jsonString);
+    Serial.print("Request payload: ");
+    Serial.println(jsonString);
 
-  // Create JSON payload
-  StaticJsonDocument<200> doc;
-  doc["fingerprint_id"] = fingerprintId;
-  doc["action"] = "ENTRY";
-  // Report the station the operator actually assigned to this gate, not the
-  // compile-time constant, so a dashboard location change takes effect here.
-  doc["station_id"] = currentStationId;
-  doc["device_id"] = DEVICE_ID;
-  if (currentStationName.length() > 0) {
-    doc["station_name"] = currentStationName;
-  }
-  
-  String jsonString;
-  serializeJson(doc, jsonString);
+    int httpResponseCode = http.POST(jsonString);
 
-  Serial.print("Request payload: ");
-  Serial.println(jsonString);
-  
-  int httpResponseCode = http.POST(jsonString);
-  
-  if (httpResponseCode > 0)
-  {
-    String response = http.getString();
-    Serial.println("Backend Response: " + response);
-    
-    // Parse response
-    StaticJsonDocument<512> responseDoc;
-    DeserializationError error = deserializeJson(responseDoc, response);
-    
-    if (!error)
+    if (httpResponseCode > 0)
     {
-      // The backend reports the decision as "access": "granted" / "denied".
-      // It does NOT send a "status" field, so the gate must key off "access"
-      // plus the explicit gate_open flag. Anything else is treated as denied,
-      // so a low wallet balance can never open the gate.
-      const char* accessField = responseDoc["access"] | "";
-      const char* message = responseDoc["message"] | "";
-      bool gateOpen = responseDoc["gate_open"] | false;
+      String response = http.getString();
+      Serial.println("Backend Response: " + response);
+      http.end();
+      serverOnline = true;
 
-      Serial.print("Backend Access: ");
-      Serial.println(accessField);
-      Serial.print("Gate Open: ");
-      Serial.println(gateOpen ? "true" : "false");
-      if (message[0] != '\0') {
-        Serial.print("Reason: ");
-        Serial.println(message);
-      }
+      StaticJsonDocument<512> responseDoc;
+      DeserializationError error = deserializeJson(responseDoc, response);
 
-      if (strcmp(accessField, "granted") == 0 && gateOpen)
+      if (!error)
       {
-        Serial.println("Backend: Access Granted (balance and registration OK)");
-        accessGranted();
+        const char* accessField = responseDoc["access"] | "";
+        const char* message = responseDoc["message"] | "";
+        bool gateOpen = responseDoc["gate_open"] | false;
+
+        Serial.print("Backend Access: "); Serial.println(accessField);
+        Serial.print("Gate Open: "); Serial.println(gateOpen ? "true" : "false");
+        if (message[0] != '\0') { Serial.print("Reason: "); Serial.println(message); }
+
+        if (strcmp(accessField, "granted") == 0 && gateOpen)
+        {
+          Serial.println("Backend: Access Granted");
+          accessGranted();
+          return;
+        }
+        else
+        {
+          Serial.println("Backend: Access Denied");
+          accessDenied();
+          return;
+        }
       }
       else
       {
-        // Deny on any other combination, including a low balance, an unknown
-        // fingerprint, or a response that did not clearly grant access.
-        Serial.println("Backend: Access Denied");
-        if (message[0] != '\0') {
-          Serial.print("Deny reason from server: ");
-          Serial.println(message);
-        }
-        accessDenied();
+        Serial.println("JSON parse error - falling back to offline verification");
       }
     }
     else
     {
-      Serial.println("JSON Parse Error - denying access");
-      Serial.println(error.c_str());
-      accessDenied();
+      Serial.print("HTTP Error: "); Serial.println(httpResponseCode);
+      http.end();
+      serverOnline = false;
+      Serial.println("Server unreachable - falling back to offline verification");
     }
   }
   else
   {
-    Serial.print("HTTP Error: ");
-    Serial.println(httpResponseCode);
-    Serial.println("Denying access");
+    Serial.println("WiFi not connected - offline verification mode");
+    serverOnline = false;
+  }
+
+  // Offline fallback / offline mode
+  if (offlineVerifyEntry(fingerprintId)) {
+    accessGranted();
+  } else {
     accessDenied();
   }
-  
-  http.end();
 }
 
 // ================== ENROLLMENT MODE ==================

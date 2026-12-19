@@ -15,8 +15,19 @@
         html, body { overflow-x: hidden; }
         body { font-family: 'Inter', sans-serif; min-height: 100vh; height: auto; display: flex; flex-direction: column; background:#0a0d10; color:#f3f6f8; }
         #main-content { flex: 1; }
-        .dash-bg { background: #0a0d10; }
-        .dash-bg::before { display:none; }
+        .dash-bg { background: #0a0d10; position: relative; }
+        .dash-bg::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            background: linear-gradient(rgba(10,13,16,.62), rgba(10,13,16,.72)), url('{{ url_for("static", filename="images/img3.webp") }}') center/cover no-repeat;
+            filter: blur(6px);
+            transform: scale(1.04);
+            z-index: 0;
+            pointer-events: none;
+        }
+        .dash-bg > nav, .dash-bg > #main-content, .dash-bg > footer { position: relative; z-index: 1; }
+        .dash-bg > nav { z-index: 50; }
         .scroll-wrap { position: relative; z-index: 1; }
         ::-webkit-scrollbar { width: 10px; height: 10px; }
         ::-webkit-scrollbar-track { background: #11171c; }
@@ -36,12 +47,12 @@
         .metro-banner h2 { margin:0; font-size:28px; font-weight:800; letter-spacing:-.01em; }
         .metro-banner p { margin:8px 0 0; color:rgba(255,255,255,.86); font-size:14px; max-width:720px; line-height:1.7; }
 
-        .bg-white{background-color:#141a1f !important; color:#f3f6f8 !important;}
-        .bg-slate-50,.bg-gray-50{background-color:#10161a !important;}
+        .bg-white{background-color:rgba(20,26,31,.62) !important; color:#f3f6f8 !important; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);}
+        .bg-slate-50,.bg-gray-50{background-color:rgba(16,22,26,.55) !important;}
         .text-slate-800,.text-gray-800,.text-slate-900{color:#f3f6f8 !important;}
-        .text-slate-600,.text-slate-500,.text-gray-600,.text-gray-500{color:#9aa8b3 !important;}
-        .border-slate-200,.border-gray-200,.border-slate-100{border-color:#2a343c !important;}
-        .shadow-sm,.shadow-md,.shadow-lg,.shadow-xl{box-shadow:0 8px 24px rgba(0,0,0,.25) !important;}
+        .text-slate-600,.text-slate-500,.text-gray-600,.text-gray-500{color:#b4c1ca !important;}
+        .border-slate-200,.border-gray-200,.border-slate-100{border-color:rgba(255,255,255,.10) !important;}
+        .shadow-sm,.shadow-md,.shadow-lg,.shadow-xl{box-shadow:0 10px 28px rgba(0,0,0,.28) !important;}
         input,select,textarea{background-color:#0f1418 !important;color:#f3f6f8 !important;border-color:#34424d !important;}
         table{color:#e6edf2;}
         thead, .bg-slate-100{background:#10161a !important;}
@@ -50,6 +61,73 @@
         .grid > * { min-width: 0; }
         @media (min-width: 1024px) {
             #main-content { padding-left: 28px; padding-right: 28px; }
+        }
+        /* interactive hover polish */
+        .bg-white.rounded-2xl, .bg-white.rounded-3xl, .rounded-3xl.shadow-2xl, .rounded-2xl.border.bg-white {
+            transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease, background-color .22s ease;
+        }
+        .bg-white.rounded-2xl:hover, .bg-white.rounded-3xl:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 16px 34px rgba(0,0,0,.32), 0 0 0 1px rgba(239,122,26,.18) inset !important;
+            border-color: rgba(239,122,26,.45) !important;
+        }
+        .grid .bg-white.rounded-2xl:hover .w-5.h-5,
+        .grid .bg-white.rounded-2xl:hover .w-6.h-6 {
+            transform: scale(1.08);
+        }
+        .grid .bg-white.rounded-2xl .w-5.h-5,
+        .grid .bg-white.rounded-2xl .w-6.h-6 { transition: transform .2s ease, color .2s ease; }
+        .grid .bg-white.rounded-2xl:hover p.text-lg,
+        .grid .bg-white.rounded-2xl:hover p.text-2xl { color: #ffffff !important; }
+        /* how-it-works cards */
+        .bg-white .grid > div.p-4.rounded-xl {
+            transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease, background .22s ease;
+            border: 1px solid rgba(255,255,255,.10) !important;
+            background: rgba(18,24,29,.55) !important;
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+        }
+        .bg-white .grid > div.p-4.rounded-xl:hover {
+            transform: translateY(-4px);
+            border-color: rgba(239,122,26,.45) !important;
+            box-shadow: 0 12px 26px rgba(0,0,0,.28);
+            background: rgba(28,36,42,.72) !important;
+        }
+        .bg-white .grid > div.p-4.rounded-xl:hover .rounded-full {
+            transform: scale(1.08);
+            box-shadow: 0 8px 18px rgba(239,122,26,.28);
+        }
+        .bg-white .grid > div.p-4.rounded-xl .rounded-full { transition: all .2s ease; }
+        /* quick recharge / action buttons */
+        #quick-recharge-buttons button, button[onclick*="selectPaymentMethod"] {
+            transition: all .2s ease !important;
+        }
+        #quick-recharge-buttons button:hover {
+            transform: translateY(-2px);
+            border-color: rgba(239,122,26,.55) !important;
+            box-shadow: 0 8px 18px rgba(239,122,26,.18);
+            filter: brightness(1.08);
+        }
+        button[onclick*="selectPaymentMethod"]:hover div {
+            transform: translateY(-2px) scale(1.05);
+            box-shadow: 0 10px 20px rgba(0,0,0,.25);
+        }
+        button[onclick*="selectPaymentMethod"] div { transition: all .2s ease; }
+        /* tables */
+        table tbody tr { transition: background-color .18s ease, transform .18s ease; }
+        table tbody tr:hover { background: #182126 !important; }
+        /* links/buttons */
+        a, button { transition: all .2s ease; }
+        nav a:hover { filter: brightness(1.08); }
+        /* create wallet / special cards */
+        .rounded-3xl.shadow-2xl.text-white.relative.overflow-hidden:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 18px 40px rgba(0,0,0,.38), 0 0 0 1px rgba(239,122,26,.35) inset !important;
+        }
+        /* glass effect for main wallet card */
+        .bg-gradient-to-br.from-slate-800.via-slate-900.to-black.rounded-3xl {
+            background: linear-gradient(135deg, rgba(30,41,51,.68), rgba(15,20,24,.72), rgba(10,13,16,.78)) !important;
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,.10);
         }
     </style>
 </head>
@@ -69,13 +147,25 @@
                         <p class="text-xs truncate" style="color:rgba(255,255,255,.68);margin:2px 0 0;">{{ t.app_tagline }}</p>
                     </div>
                 </div>
-                <div class="flex items-center gap-3 sm:gap-4 ml-auto">
-                    <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" style="margin:0;">
+                <div class="flex items-center gap-2 sm:gap-3 ml-auto flex-wrap justify-end">
+                    <button type="button" id="open-concession-btn" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition" style="background:rgba(239,122,26,.12);color:#ffb06a;border:1px solid rgba(239,122,26,.28);white-space:nowrap;">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="color:#ef7a1a;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <span>Concession</span>
+                        {% if concession %}<span class="px-2 py-0.5 rounded-full text-[10px] font-bold" style="background:#10161a;color:#d7e1e6;border:1px solid #34424d;">{{ (concession.status or '')|upper }}</span>{% endif %}
+                    </button>
+                    <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" style="margin:0;" id="lang-form">
                         <input type="hidden" name="next" value="{{ request.full_path }}">
-                        <select name="lang" onchange="this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="text-xs text-white outline-none" style="background:#0f1418;border:1px solid #34424d;border-radius:8px;padding:8px 10px;min-width:92px;">
+                        <select id="lang-select" name="lang" aria-label="Language" onchange="localStorage.setItem('qtick_lang', this.value); this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="text-xs text-white outline-none" style="background:#0f1418;border:1px solid #34424d;border-radius:8px;padding:8px 10px;min-width:92px;">
                             {% for code in supported_langs %}<option value="{{ code }}" {% if current_lang==code %}selected{% endif %} style="color:#111;">{{ lang_names[code] }}</option>{% endfor %}
                         </select>
                     </form>
+                    <div class="flex items-center gap-1.5" id="tts-controls" style="background:#161d23;border:1px solid #2a343c;border-radius:8px;padding:4px 6px;">
+                        <button type="button" id="tts-toggle" class="inline-flex items-center justify-center px-2.5 py-1.5 rounded-md text-xs font-semibold" style="background:#24303a;color:#f3f6f8;border:1px solid #34424d;white-space:nowrap;" aria-pressed="false" title="Enable voice announcements">🔊 Voice</button>
+                        <button type="button" id="tts-hover" class="inline-flex items-center justify-center px-2.5 py-1.5 rounded-md text-xs font-semibold" style="background:#1a2228;color:#d7e1e6;border:1px solid #34424d;white-space:nowrap;" aria-pressed="false" title="Hover on text to hear it">Hover Speak</button>
+                        <button type="button" id="tts-replay" class="inline-flex items-center justify-center px-2 py-1.5 rounded-md text-xs font-semibold" style="background:#1a2228;color:#d7e1e6;border:1px solid #34424d;" title="Replay last announcement">Replay</button>
+                        <button type="button" id="tts-stop" class="inline-flex items-center justify-center px-2 py-1.5 rounded-md text-xs font-semibold" style="background:#1a2228;color:#d7e1e6;border:1px solid #34424d;" title="Stop">Stop</button>
+                        <span id="tts-status" class="hidden sm:inline text-[10px]" style="color:#9aa8b3;min-width:38px;">Off</span>
+                    </div>
                     <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg" style="border:1px solid #2a343c;background:#161d23;">
                         <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm" style="background:rgba(239,122,26,.18);border:1px solid rgba(239,122,26,.35);color:#ffb06a;">
                             {{ (user.name if user else '?')[:1]|upper }}
@@ -123,7 +213,7 @@
         </div>
 
         {% if active_travel %}
-            <div class="mb-6 bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 rounded-3xl p-6 shadow-xl text-white flex flex-wrap items-center justify-between gap-4">
+            <div class="mb-6 bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 rounded-3xl p-6 shadow-xl text-white flex flex-wrap items-center justify-between gap-4" data-tts="{{ t.journey_in_progress }}. {{ t.boarded_at.format(station=(active_travel.from_station or '')) }}. {{ t.since.format(time=(active_travel.entry_time or '')) }}.">
                 <div class="flex items-center gap-4">
                     <div class="w-14 h-14 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center animate-pulse">
                         <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
@@ -171,10 +261,10 @@
                         </div>
 
                         <!-- Balance Display -->
-                        <div class="mb-6">
+                        <div class="mb-6" data-tts="{{ t.available_balance }}: {{ '%.2f'|format(wallet.balance if wallet else 0.0) }} rupees. Minimum balance required 50 rupees.">
                             <p class="text-sm text-slate-400 mb-1">{{ t.available_balance }}</p>
-                            <p id="wallet-balance" class="text-4xl font-extrabold tracking-tight">₹{{ "%.2f"|format(wallet.balance if wallet else 0.0) }}</p>
-                            <p class="text-xs text-slate-500 mt-1">Min. balance required: ₹50</p>
+                            <p id="wallet-balance" class="text-4xl font-extrabold tracking-tight">&#8377;{{ "%.2f"|format(wallet.balance if wallet else 0.0) }}</p>
+                            <p class="text-xs text-slate-500 mt-1">Min. balance required: &#8377;50</p>
                         </div>
 
                         <!-- Card Details -->
@@ -227,7 +317,7 @@
                 </div>
                 {% else %}
                 <!-- Create Wallet Card -->
-                <div class="rounded-3xl p-8 shadow-2xl text-white relative overflow-hidden" style="background:linear-gradient(135deg,#161d23 0%,#1a2a2f 45%, #3a1f0d 100%);border:1px solid rgba(239,122,26,.35);box-shadow:0 14px 36px rgba(0,0,0,.35), 0 0 0 1px rgba(239,122,26,.08) inset;">
+                <div class="rounded-3xl p-8 shadow-2xl text-white relative overflow-hidden" style="background:linear-gradient(135deg,rgba(22,29,35,.72) 0%,rgba(26,42,47,.68) 45%, rgba(58,31,13,.72) 100%);border:1px solid rgba(239,122,26,.35);box-shadow:0 14px 36px rgba(0,0,0,.35), 0 0 0 1px rgba(239,122,26,.08) inset;backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);">
                     <div style="position:absolute;right:-40px;top:-40px;width:180px;height:180px;border-radius:50%;background:rgba(239,122,26,.18);filter:blur(10px);"></div>
                     <div style="position:absolute;left:-30px;bottom:-30px;width:140px;height:140px;border-radius:50%;background:rgba(255,138,42,.10);filter:blur(8px);"></div>
                     <div class="relative">
@@ -422,6 +512,195 @@
                     </div>
                 </div>
 
+                <!-- Concession modal (opened from top navbar button) -->
+                <div id="concession-modal" class="fixed inset-0 z-[60] hidden">
+                    <div id="concession-modal-backdrop" class="absolute inset-0" style="background:rgba(3,6,8,.72);backdrop-filter:blur(6px);"></div>
+                    <div class="absolute inset-0 flex items-center justify-center p-3 sm:p-6">
+                        <div class="w-full max-w-5xl max-h-[92vh] overflow-hidden rounded-[28px] shadow-2xl border" style="background:linear-gradient(180deg,#141a1f 0%,#10161a 100%);border-color:#2d3942;box-shadow:0 24px 70px rgba(0,0,0,.45);">
+                            <div class="px-5 sm:px-6 py-4 border-b flex items-center justify-between gap-3" style="border-color:#2a343c;background:rgba(10,14,18,.55);">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0" style="background:rgba(239,122,26,.14);border:1px solid rgba(239,122,26,.28);color:#ff8a2a;">
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <h4 class="font-extrabold text-lg sm:text-xl" style="color:#f3f6f8;letter-spacing:-0.01em;">Concession Application</h4>
+                                        <p class="text-xs sm:text-sm" style="color:#9aa8b3;">Apply for student or senior citizen fare concession. Approval is verified by operator.</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <button type="button" id="concession-back-btn" class="hidden sm:inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold transition" style="background:#1a2228;border:1px solid #34424d;color:#e6edf2;">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                                        Back
+                                    </button>
+                                    <button type="button" id="concession-close-btn" class="p-2.5 rounded-xl text-slate-400 hover:text-white transition" aria-label="Close" style="background:#1a2228;border:1px solid #34424d;">
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="p-5 sm:p-6 overflow-y-auto max-h-[calc(92vh-84px)]">
+                                {% if concession %}
+                                <div class="mb-5 p-4 sm:p-5 rounded-2xl border" style="background:rgba(255,255,255,.03);border-color:#2f3a44;">
+                                    <div class="flex items-center justify-between gap-3 mb-3 flex-wrap">
+                                        <p class="text-sm font-semibold" style="color:#f3f6f8;">Current Application</p>
+                                        <span class="px-3 py-1 rounded-full text-[11px] font-bold" style="{% if (concession.status or '')|upper == 'APPROVED' %}background:#163126;color:#8fe0b8;border:1px solid #24543d;{% elif (concession.status or '')|upper == 'PENDING' %}background:#2a2112;color:#ffe3a8;border:1px solid #5a4520;{% elif (concession.status or '')|upper in ['REJECTED','EXPIRED','REVOKED'] %}background:#2a1615;color:#ffcbc6;border:1px solid #5a2a28;{% else %}background:#1a2228;color:#d7e1e6;border:1px solid #34424d;{% endif %}">{{ (concession.status or 'N/A')|upper }}</span>
+                                    </div>
+                                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+                                        <div class="p-3 rounded-xl" style="background:#0f1418;border:1px solid #2a343c;"><p class="text-[11px] uppercase tracking-wide" style="color:#8b98a3;">Category</p><p class="font-semibold mt-1" style="color:#f3f6f8;">{{ concession.category }}</p></div>
+                                        <div class="p-3 rounded-xl" style="background:#0f1418;border:1px solid #2a343c;"><p class="text-[11px] uppercase tracking-wide" style="color:#8b98a3;">Discount</p><p class="font-semibold mt-1" style="color:#ffb06a;">{{ concession.discount_percent }}%</p></div>
+                                        <div class="p-3 rounded-xl" style="background:#0f1418;border:1px solid #2a343c;"><p class="text-[11px] uppercase tracking-wide" style="color:#8b98a3;">Validity</p><p class="font-semibold mt-1" style="color:#f3f6f8;">{{ concession.valid_until or '-' }}</p></div>
+                                        <div class="p-3 rounded-xl" style="background:#0f1418;border:1px solid #2a343c;"><p class="text-[11px] uppercase tracking-wide" style="color:#8b98a3;">Applied On</p><p class="font-semibold mt-1" style="color:#f3f6f8;">{{ (concession.applied_at or '-')[:10] }}</p></div>
+                                    </div>
+                                    {% if concession.remarks %}<p class="text-xs mt-3" style="color:#9aa8b3;">Remark: {{ concession.remarks }}</p>{% endif %}
+                                </div>
+                                {% endif %}
+
+                                {% set can_apply = (not concession) or ((concession.status or '')|upper in ['REJECTED','EXPIRED','REVOKED']) %}
+                                {% if not can_apply %}
+                                    <div class="p-5 rounded-2xl text-sm" style="background:#10161a;border:1px solid #2a343c;color:#c7d2db;">
+                                        <p class="font-semibold mb-1" style="color:#f3f6f8;">Application already submitted</p>
+                                        <p style="color:#9aa8b3;">Your concession request is <span style="color:#ffb06a;font-weight:700;">{{ concession.status }}</span>. Multiple active concessions on one account are not allowed.</p>
+                                    </div>
+                                {% else %}
+                                <div class="mb-5 flex items-center gap-2 p-1.5 rounded-2xl w-full sm:w-fit" style="background:#0f1418;border:1px solid #2a343c;">
+                                    <button type="button" data-concession-tab="student" class="concession-tab px-5 py-2.5 rounded-xl text-sm font-semibold transition">Student</button>
+                                    <button type="button" data-concession-tab="senior" class="concession-tab px-5 py-2.5 rounded-xl text-sm font-semibold transition">Senior Citizen</button>
+                                </div>
+
+                                <div class="relative overflow-hidden">
+                                    <div id="concession-slides" class="flex transition-transform duration-300 ease-out" style="transform: translateX(0%);">
+                                        <!-- Slide 1: Student -->
+                                        <div class="w-full shrink-0 pr-0 sm:pr-2" data-concession-slide="student">
+                                            <div class="rounded-2xl border p-5 sm:p-6" style="border-color:#34424d;background:rgba(255,255,255,.02);">
+                                                <div class="flex items-start justify-between gap-3 mb-5 flex-wrap">
+                                                    <div>
+                                                        <p class="text-[11px] uppercase tracking-[0.18em] font-bold mb-1" style="color:#ff8a2a;">Student Plan</p>
+                                                        <h4 class="text-xl font-extrabold" style="color:#f3f6f8;">Student Concession</h4>
+                                                        <p class="text-sm mt-1" style="color:#9aa8b3;">Age 5-25 years. Valid for 1 academic year after operator approval.</p>
+                                                    </div>
+                                                    <span class="px-3 py-1.5 rounded-full text-xs font-bold" style="background:rgba(239,122,26,.14);color:#ffb06a;border:1px solid rgba(239,122,26,.24);">50% Discount</span>
+                                                </div>
+                                                <form method="POST" action="{{ url_for('concession_apply') }}" enctype="multipart/form-data" class="space-y-4">
+                                                    <input type="hidden" name="category" value="STUDENT">
+                                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Full Name</label>
+                                                            <input name="full_name" required value="{{ user.name if user else '' }}" class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" placeholder="Enter full name">
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Date of Birth</label>
+                                                            <input type="date" name="dob" required class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;">
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Age (Auto)</label>
+                                                            <input type="text" data-age-for="student" readonly class="w-full px-4 py-3 rounded-xl border text-sm" style="background:#12181d;border-color:#2a343c;color:#9aa8b3;" placeholder="Calculated from DOB">
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">College / School Name</label>
+                                                            <input name="college_name" required class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" placeholder="Enter institution name">
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Student ID Number</label>
+                                                            <input name="student_id_number" required class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" placeholder="Enter student ID">
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Academic Year</label>
+                                                            <input name="academic_year" required class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" placeholder="e.g. 2025-26">
+                                                        </div>
+                                                        <div class="md:col-span-2">
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Course / Class</label>
+                                                            <input name="course" required class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" placeholder="Enter course or class">
+                                                        </div>
+                                                        <div class="p-4 rounded-xl border" style="background:#0f1418;border-color:#2a343c;">
+                                                            <label class="block text-xs font-semibold mb-2" style="color:#c7d2db;">Student ID Card</label>
+                                                            <input type="file" name="student_id_card" accept=".jpg,.jpeg,.png,.pdf" required class="w-full text-xs" style="color:#9aa8b3;">
+                                                            <p class="text-[11px] mt-2" style="color:#7f8b95;">Upload JPG, PNG or PDF.</p>
+                                                        </div>
+                                                        <div class="p-4 rounded-xl border" style="background:#0f1418;border-color:#2a343c;">
+                                                            <label class="block text-xs font-semibold mb-2" style="color:#c7d2db;">Bonafide Certificate</label>
+                                                            <input type="file" name="bonafide_certificate" accept=".jpg,.jpeg,.png,.pdf" required class="w-full text-xs" style="color:#9aa8b3;">
+                                                            <p class="text-[11px] mt-2" style="color:#7f8b95;">Upload current bonafide certificate.</p>
+                                                        </div>
+                                                    </div>
+                                                    <div class="pt-2 flex items-center justify-between gap-3 flex-wrap">
+                                                        <p class="text-xs" style="color:#8b98a3;">By submitting, you confirm details are correct.</p>
+                                                        <button type="submit" class="inline-flex items-center justify-center px-6 py-3 rounded-xl text-white font-semibold text-sm transition" style="background:#ef7a1a;min-width:220px;box-shadow:0 8px 24px rgba(239,122,26,.22);">Submit Student Application</button>
+                                                    </div>
+                                                </form>
+                                            </div>
+                                        </div>
+
+                                        <!-- Slide 2: Senior Citizen -->
+                                        <div class="w-full shrink-0 pl-0 sm:pl-2" data-concession-slide="senior">
+                                            <div class="rounded-2xl border p-5 sm:p-6" style="border-color:#34424d;background:rgba(255,255,255,.02);">
+                                                <div class="flex items-start justify-between gap-3 mb-5 flex-wrap">
+                                                    <div>
+                                                        <p class="text-[11px] uppercase tracking-[0.18em] font-bold mb-1" style="color:#ff8a2a;">Senior Citizen Plan</p>
+                                                        <h4 class="text-xl font-extrabold" style="color:#f3f6f8;">Senior Citizen Concession</h4>
+                                                        <p class="text-sm mt-1" style="color:#9aa8b3;">Men 60+ / Women 58+. Valid for 1 year after operator approval.</p>
+                                                    </div>
+                                                    <span class="px-3 py-1.5 rounded-full text-xs font-bold" style="background:rgba(239,122,26,.14);color:#ffb06a;border:1px solid rgba(239,122,26,.24);">40% Discount</span>
+                                                </div>
+                                                <form method="POST" action="{{ url_for('concession_apply') }}" enctype="multipart/form-data" class="space-y-4">
+                                                    <input type="hidden" name="category" value="SENIOR">
+                                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Full Name</label>
+                                                            <input name="full_name" required value="{{ user.name if user else '' }}" class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" placeholder="Enter full name">
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Date of Birth</label>
+                                                            <input type="date" name="dob" required class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;">
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Age (Auto)</label>
+                                                            <input type="text" data-age-for="senior" readonly class="w-full px-4 py-3 rounded-xl border text-sm" style="background:#12181d;border-color:#2a343c;color:#9aa8b3;" placeholder="Calculated from DOB">
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Gender</label>
+                                                            <select name="gender" required class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;">
+                                                                <option value="">Select gender</option>
+                                                                <option value="male">Male</option>
+                                                                <option value="female">Female</option>
+                                                                <option value="other">Other</option>
+                                                            </select>
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">Government ID Type</label>
+                                                            <select name="govt_id_type" required class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;">
+                                                                <option value="">Select ID type</option>
+                                                                <option value="Aadhaar">Aadhaar</option>
+                                                                <option value="PAN">PAN</option>
+                                                                <option value="Voter ID">Voter ID</option>
+                                                                <option value="Passport">Passport</option>
+                                                                <option value="Driving License">Driving License</option>
+                                                            </select>
+                                                        </div>
+                                                        <div>
+                                                            <label class="block text-xs font-semibold mb-1.5" style="color:#c7d2db;">ID Number</label>
+                                                            <input name="govt_id_number" required class="w-full px-4 py-3 rounded-xl border text-sm outline-none" style="background:#0f1418;border-color:#34424d;color:#f3f6f8;" placeholder="Enter government ID number">
+                                                        </div>
+                                                        <div class="md:col-span-2 p-4 rounded-xl border" style="background:#0f1418;border-color:#2a343c;">
+                                                            <label class="block text-xs font-semibold mb-2" style="color:#c7d2db;">Age-Proof Document</label>
+                                                            <input type="file" name="age_proof" accept=".jpg,.jpeg,.png,.pdf" required class="w-full text-xs" style="color:#9aa8b3;">
+                                                            <p class="text-[11px] mt-2" style="color:#7f8b95;">Upload Aadhaar / PAN / Voter ID / Passport / Driving License proof.</p>
+                                                        </div>
+                                                    </div>
+                                                    <div class="pt-2 flex items-center justify-between gap-3 flex-wrap">
+                                                        <p class="text-xs" style="color:#8b98a3;">By submitting, you confirm details are correct.</p>
+                                                        <button type="submit" class="inline-flex items-center justify-center px-6 py-3 rounded-xl text-white font-semibold text-sm transition" style="background:#ef7a1a;min-width:220px;box-shadow:0 8px 24px rgba(239,122,26,.22);">Submit Senior Application</button>
+                                                    </div>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
                     <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
                         <h3 class="font-bold text-slate-800 flex items-center gap-2">
@@ -528,6 +807,7 @@
         function showLowBalancePopup(balance, minBalance) {
             const existing = document.getElementById('low-balance-popup');
             if (existing) { existing.remove(); }
+            try { if (window.QTICK_TTS) window.QTICK_TTS.speak(window.QTICK_TTS.tmsg('insufficient', Number(balance).toFixed(0), Number(minBalance).toFixed(0)), { dedupeKey: 'lowbalance_'+Number(balance).toFixed(0)+'_'+Number(minBalance).toFixed(0) }); } catch(e) {}
 
             const warningModal = document.createElement('div');
             warningModal.id = 'low-balance-popup';
@@ -551,6 +831,7 @@
                 </div>
             `;
             document.body.appendChild(warningModal);
+            try { if (window.QTICK_TTS && window.QTICK_TTS.bindHoverSpeech) window.QTICK_TTS.bindHoverSpeech(); } catch(e) {}
         }
 
         function showPaymentModal(amount) {
@@ -659,6 +940,7 @@
                                 showPaymentStatus('Verification failed', verifyData.message || 'The payment could not be confirmed.', false);
                                 return;
                             }
+                            try { sessionStorage.setItem('qtick_tts_pending', JSON.stringify({type:'recharge_success', amount: amount, balance: verifyData.new_balance})); } catch(e) {}
                             window.location.reload();
                         } catch (error) {
                             closePaymentStatus();
@@ -682,6 +964,7 @@
         function showPaymentStatus(title, message, success) {
             const existing = document.getElementById('payment-status-modal');
             if (existing) existing.remove();
+            try { if (window.QTICK_TTS) { const msg = (title||'') + '. ' + (message||''); window.QTICK_TTS.speak(msg, { force: true }); } } catch(e) {}
             const modal = document.createElement('div');
             modal.id = 'payment-status-modal';
             modal.className = 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4';
@@ -777,6 +1060,7 @@
             document.getElementById('travel-count').textContent = items.length;
             document.getElementById('travel-completed').textContent = completed;
             document.getElementById('travel-spent').textContent = 'Rs.' + Math.round(spent);
+            try { if (window.QTICK_TTS && window.QTICK_TTS.bindHoverSpeech) window.QTICK_TTS.bindHoverSpeech(); } catch(e) {}
         }
 
         function applyTxnFilter() {
@@ -804,6 +1088,7 @@
             const netEl = document.getElementById('txn-net');
             netEl.textContent = (net >= 0 ? 'Rs.' : '-Rs.') + Math.abs(Math.round(net));
             netEl.className = 'font-bold ' + (net >= 0 ? 'text-emerald-700' : 'text-red-600');
+            try { if (window.QTICK_TTS && window.QTICK_TTS.bindHoverSpeech) window.QTICK_TTS.bindHoverSpeech(); } catch(e) {}
         }
 
         function exportTransactionsCsv() {
@@ -913,6 +1198,7 @@
             if (existingPopup) {
                 existingPopup.remove();
             }
+            try { if (window.QTICK_TTS) window.QTICK_TTS.speak(window.QTICK_TTS.tmsg('access_denied', (message || reason || '').toString()), { dedupeKey: 'denial_' + String(lastDenialId || reason || message || '') }); } catch(e) {}
 
             const stamp = timestamp ? String(timestamp).replace('T', ' ').split('.')[0] : new Date().toLocaleString();
 
@@ -926,11 +1212,15 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                         </svg>
                     </div>
-                    <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.access_denied }}</h3>
-                    <p class="text-slate-500 mb-4">${message}</p>
-                    <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
+                    <h3 class="text-xl font-bold text-slate-800 mb-2" data-tts="{{ t.access_denied }}">{{ t.access_denied }}</h3>
+                    <p class="text-slate-500 mb-4" data-tts="${esc(message)}">${message}</p>
+                    <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4" data-tts="Reason: ${esc(reason)}. Time: ${esc(stamp)}">
                         <p class="font-semibold">Reason: ${reason}</p>
                         <p class="mt-1 text-xs text-slate-500">Time: ${stamp}</p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 mb-2">
+                        <button onclick="window.QTICK_TTS && (window.QTICK_TTS.enable(), window.QTICK_TTS.speak(window.QTICK_TTS.tmsg('access_denied', (document.querySelector('#denial-popup p.text-slate-500')||{}).textContent||''), {force:true}))" class="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">🔊 Listen</button>
+                        <button onclick="window.QTICK_TTS && window.QTICK_TTS.stop()" class="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">Stop</button>
                     </div>
                     <button onclick="dismissDenialPopup()" class="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold transition">
                         {{ t.understand }}
@@ -938,6 +1228,7 @@
                 </div>
             `;
             document.body.appendChild(denialModal);
+            try { if (window.QTICK_TTS && window.QTICK_TTS.bindHoverSpeech) window.QTICK_TTS.bindHoverSpeech(); } catch(e) {}
         }
 
         // Acknowledge the notice server-side so it is not re-shown on the next
@@ -964,6 +1255,7 @@
         // Render filterable history/transactions on load
         try { applyTravelFilter(); } catch(e) { console.error('travel filter', e); }
         try { applyTxnFilter(); } catch(e) { console.error('txn filter', e); }
+        try { if (window.QTICK_TTS && window.QTICK_TTS.bindHoverSpeech) window.QTICK_TTS.bindHoverSpeech(); } catch(e) {}
 
         // Start auto-refresh when page loads
         startAutoRefresh();
@@ -971,5 +1263,344 @@
         // Stop auto-refresh when page is unloaded
         window.addEventListener('beforeunload', stopAutoRefresh);
     </script>
+
+    <script>
+    (function () {
+        const LANG = {{ current_lang|default('en')|tojson }};
+        const LOCALE = ({ en: 'en-IN', hi: 'hi-IN', te: 'te-IN' })[LANG] || 'en-IN';
+        const TTS = {
+            lang: LANG,
+            locale: LOCALE,
+            enabled: localStorage.getItem('qtick_tts_enabled') === '1',
+            lastText: '',
+            lastKey: '',
+            voices: [],
+            messages: {
+                insufficient: {{ (t.insufficient_funds ~ '. ' ~ (t.insufficient_funds_msg.format(balance=('%.2f'|format(wallet_balance|default(0.0))), min_balance=min_balance|default(50)) if t.insufficient_funds_msg else ''))|tojson }},
+                access_denied: {{ t.access_denied|default('Access denied')|tojson }},
+                entry_success: {{ ('Entry successful. ' ~ t.ready_to_board)|tojson }},
+                exit_success: {{ 'Exit successful.'|tojson }},
+                journey_started: {{ (t.journey_in_progress ~ '. ' ~ t.tap_exit)|tojson }},
+                journey_completed: {{ (t.journey_in_progress.replace('In Progress','completed') if current_lang=='en' else 'Journey completed.')|tojson }},
+                recharge_success: {{ t.payment_success|default('Payment successful')|tojson }},
+                transaction_success: {{ t.payment_success|default('Transaction successful')|tojson }},
+                general_error: {{ t.payment_failed|default('Something went wrong. Please try again.')|tojson }}
+            }
+        };
+        // Better fixed language-specific messages (natural, not transliterated)
+        const MSG = {
+            en: {
+                insufficient: (bal, min) => `Insufficient wallet balance. Your balance is rupees ${bal}. Minimum required is rupees ${min}. Please recharge your wallet.`,
+                access_denied: (reason) => `Access denied. ${reason || 'Please check your wallet or travel status.'}`,
+                entry_success: (station) => station ? `Entry successful at ${station}. Happy journey.` : 'Entry successful. Happy journey.',
+                exit_success: (station, fare, bal) => `Exit successful${station ? ' at ' + station : ''}. Fare deducted rupees ${fare}. Remaining balance rupees ${bal}.`,
+                journey_started: (station) => station ? `Journey started from ${station}.` : 'Your journey has started.',
+                journey_completed: (fromS, toS, fare) => `Journey completed${fromS && toS ? ' from ' + fromS + ' to ' + toS : ''}. Fare rupees ${fare}.`,
+                recharge_success: (amt, bal) => `Recharge successful. Rupees ${amt} added. Current balance is rupees ${bal}.`,
+                transaction_success: () => 'Transaction successful.',
+                general_error: () => 'There was a problem. Please try again.'
+            },
+            hi: {
+                insufficient: (bal, min) => `वॉलेट में पैसे कम हैं। आपका बैलेंस ${bal} रुपये है। कम से कम ${min} रुपये चाहिए। कृपया रिचार्ज करें।`,
+                access_denied: (reason) => `प्रवेश अस्वीकार। ${reason || 'कृपया अपना बैलेंस या यात्रा स्थिति जांचें।'}`,
+                entry_success: (station) => station ? `${station} पर प्रवेश सफल। शुभ यात्रा।` : 'प्रवेश सफल। शुभ यात्रा।',
+                exit_success: (station, fare, bal) => `${station ? station + ' पर ' : ''}बाहर निकलना सफल। किराया ${fare} रुपये काटा गया। बाकी बैलेंस ${bal} रुपये है।`,
+                journey_started: (station) => station ? `${station} से यात्रा शुरू हो गई है।` : 'आपकी यात्रा शुरू हो गई है।',
+                journey_completed: (fromS, toS, fare) => `यात्रा पूरी हुई${fromS && toS ? ', ' + fromS + ' से ' + toS + ' तक' : ''}। किराया ${fare} रुपये।`,
+                recharge_success: (amt, bal) => `रिचार्ज सफल। ${amt} रुपये जोड़े गए। अब बैलेंस ${bal} रुपये है।`,
+                transaction_success: () => 'लेन-देन सफल रहा।',
+                general_error: () => 'कुछ समस्या हुई। कृपया फिर से कोशिश करें।'
+            },
+            te: {
+                insufficient: (bal, min) => `వాలెట్‌లో డబ్బు సరిపోదు. మీ బ్యాలెన్స్ ${bal} రూపాయలు. కనీసం ${min} రూపాయలు అవసరం. దయచేసి రీఛార్జ్ చేయండి.`,
+                access_denied: (reason) => `ప్రవేశం నిరాకరించబడింది. ${reason || 'దయచేసి మీ బ్యాలెన్స్ లేదా ప్రయాణ స్థితిని తనిఖీ చేయండి.'}`,
+                entry_success: (station) => station ? `${station} వద్ద ప్రవేశం విజయవంతం. శుభ ప్రయాణం.` : 'ప్రవేశం విజయవంతం. శుభ ప్రయాణం.',
+                exit_success: (station, fare, bal) => `${station ? station + ' వద్ద ' : ''}నిష్క్రమణ విజయవంతం. ఛార్జీ ${fare} రూపాయలు. మిగిలిన బ్యాలెన్స్ ${bal} రూపాయలు.`,
+                journey_started: (station) => station ? `${station} నుండి ప్రయాణం ప్రారంభమైంది.` : 'మీ ప్రయాణం ప్రారంభమైంది.',
+                journey_completed: (fromS, toS, fare) => `ప్రయాణం పూర్తైంది${fromS && toS ? ', ' + fromS + ' నుండి ' + toS + ' వరకు' : ''}. ఛార్జీ ${fare} రూపాయలు.`,
+                recharge_success: (amt, bal) => `రీఛార్జ్ విజయవంతం. ${amt} రూపాయలు జమయ్యాయి. ప్రస్తుతం బ్యాలెన్స్ ${bal} రూపాయలు.`,
+                transaction_success: () => 'లావాదేవీ విజయవంతం.',
+                general_error: () => 'ఏదో సమస్య వచ్చింది. దయచేసి మళ్లీ ప్రయత్నించండి.'
+            }
+        };
+
+        const statusEl = document.getElementById('tts-status');
+        const toggleBtn = document.getElementById('tts-toggle');
+        const hoverBtn = document.getElementById('tts-hover');
+        const replayBtn = document.getElementById('tts-replay');
+        const stopBtn = document.getElementById('tts-stop');
+        let hoverSpeak = localStorage.getItem('qtick_tts_hover') === '1';
+
+        function setStatus(text) { if (statusEl) statusEl.textContent = text; }
+        function saveEnabled(v) { TTS.enabled = !!v; localStorage.setItem('qtick_tts_enabled', v ? '1' : '0'); syncToggle(); }
+        function syncToggle() {
+            if (!toggleBtn) return;
+            toggleBtn.setAttribute('aria-pressed', TTS.enabled ? 'true' : 'false');
+            toggleBtn.style.background = TTS.enabled ? '#ef7a1a' : '#24303a';
+            toggleBtn.style.color = '#fff';
+            toggleBtn.textContent = TTS.enabled ? '🔊 Voice On' : '🔊 Voice';
+            setStatus(TTS.enabled ? 'On' : 'Off');
+        }
+
+        function loadVoices() {
+            TTS.voices = window.speechSynthesis ? window.speechSynthesis.getVoices() || [] : [];
+            return TTS.voices;
+        }
+        function pickVoice() {
+            const voices = loadVoices();
+            if (!voices.length) return null;
+            const lang = TTS.locale.toLowerCase();
+            const base = lang.split('-')[0];
+            let v = voices.find(x => (x.lang || '').toLowerCase() === lang);
+            if (!v) v = voices.find(x => (x.lang || '').toLowerCase().startsWith(base));
+            return v || null;
+        }
+        if ('speechSynthesis' in window) {
+            loadVoices();
+            window.speechSynthesis.onvoiceschanged = function () { loadVoices(); };
+        }
+
+        function stopSpeech() {
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            setStatus(TTS.enabled ? 'On' : 'Off');
+        }
+
+        function speak(text, opts) {
+            const options = opts || {};
+            const msg = String(text || '').trim();
+            if (!msg) return false;
+            TTS.lastText = msg;
+            if (!('speechSynthesis' in window)) { setStatus('No TTS'); return false; }
+            if (!TTS.enabled && !options.force) { setStatus('Off'); return false; }
+
+            const key = options.dedupeKey ? String(options.dedupeKey) : '';
+            if (key) {
+                const storeKey = 'qtick_tts_spoken_' + key;
+                if (sessionStorage.getItem(storeKey)) return false;
+                sessionStorage.setItem(storeKey, String(Date.now()));
+            }
+
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(msg);
+            u.lang = TTS.locale;
+            const v = pickVoice();
+            if (v) u.voice = v;
+            // If selected language is not English and no matching voice exists, keep visual text but warn.
+            if (TTS.lang !== 'en' && !v) {
+                console.warn('QTICK TTS: no matching voice for', TTS.locale);
+                setStatus('No voice');
+                // still attempt speak; browser may still handle it
+            }
+            u.rate = 0.95;
+            u.pitch = 1;
+            u.volume = 1;
+            u.onstart = function () { setStatus('Speaking'); if (toggleBtn) toggleBtn.style.boxShadow = '0 0 0 2px rgba(239,122,26,.35)'; };
+            u.onend = function () { setStatus(TTS.enabled ? 'On' : 'Off'); if (toggleBtn) toggleBtn.style.boxShadow = 'none'; };
+            u.onerror = function () { setStatus(TTS.enabled ? 'On' : 'Off'); if (toggleBtn) toggleBtn.style.boxShadow = 'none'; };
+            window.speechSynthesis.speak(u);
+            return true;
+        }
+
+        function tmsg(key) {
+            const pack = MSG[TTS.lang] || MSG.en;
+            const fn = pack[key] || MSG.en[key];
+            return fn ? fn.apply(null, Array.prototype.slice.call(arguments, 1)) : '';
+        }
+
+        function syncHover() {
+            if (!hoverBtn) return;
+            hoverBtn.setAttribute('aria-pressed', hoverSpeak ? 'true' : 'false');
+            hoverBtn.style.background = hoverSpeak ? '#ef7a1a' : '#1a2228';
+            hoverBtn.style.color = '#fff';
+            hoverBtn.textContent = hoverSpeak ? 'Hover On' : 'Hover Speak';
+        }
+        function getSpeakText(el) {
+            if (!el) return '';
+            return (el.getAttribute('data-tts') || el.innerText || el.textContent || '').replace(/\s+/g,' ').trim();
+        }
+        let lastHoverSpoken = '';
+        function speakHover(el) {
+            if (!hoverSpeak) return;
+            const text = getSpeakText(el);
+            if (!text || text === lastHoverSpoken) return;
+            lastHoverSpoken = text;
+            speak(text, { force: true });
+        }
+        function bindHoverSpeech() {
+            const nodes = document.querySelectorAll('[data-tts], #travel-list > div, #transactions-list > div');
+            nodes.forEach(el => {
+                if (el.__ttsBound) return;
+                el.__ttsBound = true;
+                el.setAttribute('tabindex', el.getAttribute('tabindex') || '0');
+                el.style.cursor = hoverSpeak ? 'pointer' : el.style.cursor;
+                el.addEventListener('mouseenter', function(){ speakHover(el); });
+                el.addEventListener('focus', function(){ speakHover(el); });
+                el.addEventListener('click', function(){ if (hoverSpeak) { lastHoverSpoken=''; speakHover(el); } });
+                el.addEventListener('mouseleave', function(){ lastHoverSpoken=''; });
+            });
+        }
+
+        // expose for other dashboard handlers
+        window.QTICK_TTS = { speak, stop: stopSpeech, tmsg, get enabled() { return TTS.enabled; }, enable() { saveEnabled(true); }, disable() { saveEnabled(false); }, locale: TTS.locale, lang: TTS.lang, bindHoverSpeech };
+
+        syncToggle();
+        syncHover();
+        bindHoverSpeech();
+        if (hoverBtn) hoverBtn.addEventListener('click', function(){
+            if (!('speechSynthesis' in window)) { setStatus('No TTS'); alert('Text-to-speech is not supported in this browser.'); return; }
+            hoverSpeak = !hoverSpeak;
+            localStorage.setItem('qtick_tts_hover', hoverSpeak ? '1' : '0');
+            if (hoverSpeak) { saveEnabled(true); speak(TTS.lang==='hi' ? 'होवर बोलना चालू है। जिस टेक्स्ट पर ले जाएंगे, उसे बोला जाएगा।' : (TTS.lang==='te' ? 'హోవర్ స్పీక్ ప్రారంభమైంది. మీరు చూపిన టెక్స్ట్ చదివి వినిపిస్తుంది.' : 'Hover speak is on. I will read text when you hover on it.'), {force:true}); }
+            else { syncHover(); setStatus(TTS.enabled ? 'On' : 'Off'); }
+            syncHover();
+            bindHoverSpeech();
+        });
+        if (toggleBtn) toggleBtn.addEventListener('click', function () {
+            if (!('speechSynthesis' in window)) { setStatus('No TTS'); alert('Text-to-speech is not supported in this browser.'); return; }
+            const next = !TTS.enabled;
+            saveEnabled(next);
+            if (next) {
+                // user interaction: unlock speech
+                speak(tmsg('transaction_success') ? (TTS.lang === 'hi' ? 'वॉइस सूचना चालू है।' : (TTS.lang === 'te' ? 'వాయిస్ ప్రకటనలు ప్రారంభమయ్యాయి.' : 'Voice announcements are on.')) : 'Voice announcements are on.', { force: true });
+            } else {
+                stopSpeech();
+            }
+        });
+        if (replayBtn) replayBtn.addEventListener('click', function () {
+            if (!TTS.lastText) { setStatus('No msg'); return; }
+            if (!TTS.enabled) saveEnabled(true);
+            speak(TTS.lastText, { force: true });
+        });
+        if (stopBtn) stopBtn.addEventListener('click', function () { stopSpeech(); });
+
+        // Persist selected language in localStorage for R5 (server session remains source of truth)
+        try { localStorage.setItem('qtick_lang', TTS.lang); } catch(e) {}
+
+        // Journey/entry/exit announcements on page load transitions (no repeat on refresh)
+        try {
+            const isTravelling = {{ is_travelling|default(false)|tojson }};
+            const activeTravel = {{ active_travel|tojson if active_travel else 'null' }};
+            const lastState = sessionStorage.getItem('qtick_last_travel_state');
+            const currentState = isTravelling ? ('in:' + (activeTravel && (activeTravel.id || activeTravel.entry_time || '1'))) : 'out';
+            if (lastState && lastState !== currentState) {
+                if (isTravelling) {
+                    const st = (activeTravel && (activeTravel.from_station || activeTravel.source_station_name)) || '';
+                    speak(tmsg('journey_started', st), { dedupeKey: 'journey_started_' + currentState });
+                } else if (lastState.indexOf('in:') === 0) {
+                    // journey completed/exit - use latest completed travel info
+                    const travels = {{ travels|default([])|tojson }};
+                    const last = (travels && travels.length) ? travels[0] : null;
+                    const fare = last && (last.fare !== undefined && last.fare !== null) ? Number(last.fare).toFixed(0) : '0';
+                    const fromS = last ? (last.from_station || '') : '';
+                    const toS = last ? (last.to_station || '') : '';
+                    speak(tmsg('journey_completed', fromS, toS, fare), { dedupeKey: 'journey_completed_' + lastState });
+                }
+            }
+            sessionStorage.setItem('qtick_last_travel_state', currentState);
+        } catch (e) { console.warn('TTS travel state', e); }
+
+        // Pending announcement from previous action (e.g. recharge success reload)
+        try {
+            const pending = sessionStorage.getItem('qtick_tts_pending');
+            if (pending) {
+                sessionStorage.removeItem('qtick_tts_pending');
+                const p = JSON.parse(pending);
+                if (p && p.type === 'recharge_success') {
+                    const amt = Number(p.amount||0).toFixed(0);
+                    const bal = (p.balance !== undefined && p.balance !== null) ? Number(p.balance).toFixed(0) : Number({{ wallet_balance|default(0.0)|tojson }}).toFixed(0);
+                    setTimeout(function(){ speak(tmsg('recharge_success', amt, bal), { force: true }); }, 300);
+                }
+            }
+        } catch(e) {}
+
+        // Announce initial denial (from server-side) once
+        try {
+            const initialDenial = {{ {
+                'id': pending_denial.id,
+                'reason': pending_denial.reason,
+                'message': pending_denial.message,
+                'timestamp': pending_denial.time
+            }|tojson if pending_denial else 'null' }};
+            if (initialDenial && initialDenial.id) {
+                const dk = 'denial_' + String(initialDenial.id);
+                setTimeout(function(){ speak(tmsg('access_denied', (initialDenial.message || initialDenial.reason || '').toString()), { dedupeKey: dk }); }, 300);
+            }
+        } catch(e) {}
+
+        // Announce insufficient funds on page load (once per page view key)
+        const insufficient = {{ insufficient_funds|default(false)|tojson }};
+        const walletBalance = {{ wallet_balance|default(0.0)|tojson }};
+        const minBalance = {{ min_balance|default(50)|tojson }};
+        if (insufficient) {
+            const key = 'insufficient_' + TTS.lang + '_' + String(walletBalance) + '_' + Number(minBalance).toFixed(0);
+            setTimeout(function(){ speak(tmsg('insufficient', Number(walletBalance).toFixed(0), Number(minBalance).toFixed(0)), { dedupeKey: key }); }, 300);
+        }
+    })();
+    </script>
+
+<script>
+(function(){
+    const modal = document.getElementById('concession-modal');
+    const openBtn = document.getElementById('open-concession-btn');
+    const closeBtn = document.getElementById('concession-close-btn');
+    const backBtn = document.getElementById('concession-back-btn');
+    const backdrop = document.getElementById('concession-modal-backdrop');
+    const slides = document.getElementById('concession-slides');
+    const tabs = Array.from(document.querySelectorAll('.concession-tab'));
+    if (!modal || !openBtn || !slides) return;
+
+    let active = 'student';
+    function renderTabs() {
+        tabs.forEach(t => {
+            const on = t.dataset.concessionTab === active;
+            t.style.background = on ? '#ef7a1a' : 'transparent';
+            t.style.color = on ? '#ffffff' : '#9aa8b3';
+            t.style.boxShadow = on ? '0 6px 16px rgba(239,122,26,.22)' : 'none';
+        });
+        slides.style.transform = active === 'senior' ? 'translateX(-100%)' : 'translateX(0%)';
+    }
+    function openModal(tab) {
+        active = tab === 'senior' ? 'senior' : 'student';
+        renderTabs();
+        modal.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    }
+    function closeModal() {
+        modal.classList.add('hidden');
+        document.body.style.overflow = '';
+    }
+
+    openBtn.addEventListener('click', () => openModal('student'));
+    tabs.forEach(t => t.addEventListener('click', () => { active = t.dataset.concessionTab || 'student'; renderTabs(); }));
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    if (backdrop) backdrop.addEventListener('click', closeModal);
+    if (backBtn) backBtn.addEventListener('click', closeModal);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal(); });
+
+    // age auto-calc
+    function calcAge(dobStr){
+        if(!dobStr) return '';
+        const dob = new Date(dobStr + 'T00:00:00');
+        if (isNaN(dob.getTime())) return '';
+        const now = new Date();
+        let age = now.getFullYear() - dob.getFullYear();
+        const m = now.getMonth() - dob.getMonth();
+        if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) age--;
+        return age >= 0 ? String(age) : '';
+    }
+    document.querySelectorAll('input[name="dob"]').forEach(inp => {
+        inp.addEventListener('change', () => {
+            const form = inp.closest('form');
+            if(!form) return;
+            const ageEl = form.querySelector('[data-age-for]');
+            if(ageEl) ageEl.value = calcAge(inp.value);
+        });
+    });
+
+    if (location.hash === '#concession' || location.hash === '#concession-student' || location.hash === '#concession-senior') {
+        openModal(location.hash === '#concession-senior' ? 'senior' : 'student');
+    }
+})();
+</script>
 </body>
 </html>

@@ -74,4 +74,18 @@ a.inline-flex:hover, button:hover:not(:disabled) { transform: translateY(-2px); 
 .bg-white.rounded-2xl:hover, .bg-white.rounded-3xl:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(0,0,0,.28) !important; border-color: #3a4650 !important; }
 /* make card-like buttons feel responsive */
 .rounded-xl:hover, .rounded-2xl:hover { }
+/* flash/message boxes (dark theme) */
+.bg-emerald-50{background:#11261c !important;}
+.text-emerald-700,.text-emerald-800{color:#bfead3 !important;}
+.border-emerald-200{border-color:#24543d !important;}
+.bg-red-50{background:#2a1615 !important;}
+.text-red-700,.text-red-800{color:#ffcbc6 !important;}
+.border-red-200{border-color:#5a2a28 !important;}
+.bg-sky-50,.bg-blue-50{background:#13232a !important;}
+.text-sky-700,.text-sky-800,.text-blue-700,.text-blue-800{color:#cfe8f1 !important;}
+.border-sky-200,.border-blue-200{border-color:#23414d !important;}
+.bg-amber-50{background:#2a2112 !important;}
+.text-amber-700,.text-amber-800{color:#ffe3a8 !important;}
+.border-amber-200{border-color:#5a4520 !important;}
+
 @media (max-width: 768px){.topbar{padding:.85rem 1rem}.hide-mobile{display:none}}
