@@ -8,6 +8,7 @@ import threading
 import time
 import csv
 import io
+import math
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +24,27 @@ import i18n
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE_DIR = os.path.join(BASE_DIR, 'templates')
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
+
+def _load_dotenv():
+    # Load .env from project root if present (without overriding existing env vars).
+    env_path = os.path.join(os.path.dirname(__file__), '..', '.env')
+    env_path = os.path.abspath(env_path)
+    if not os.path.exists(env_path):
+        return
+    try:
+        with open(env_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                line=line.strip()
+                if not line or line.startswith('#') or '=' not in line:
+                    continue
+                k,v = line.split('=',1)
+                k=k.strip(); v=v.strip().strip('"').strip("'")
+                if k and k not in os.environ:
+                    os.environ[k]=v
+    except Exception:
+        pass
+
+_load_dotenv()
 
 app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
 
@@ -48,8 +70,11 @@ def _inject_i18n():
     def station_name(name):
         if not name: return name
         return station_map.get(str(name), station_map.get(str(name).strip(), name))
+    # Merge English fallback so missing keys in hi/te don't break templates
+    base = dict(i18n.T.get('en', {}))
+    base.update(i18n.T.get(lang, {}) or {})
     return {
-        't': i18n.T.get(lang, i18n.T['en']),
+        't': base,
         'current_lang': lang,
         'lang_names': i18n.LANG_NAMES,
         'supported_langs': i18n.SUPPORTED_LANGS,
@@ -133,6 +158,193 @@ mail = Mail(app)
 MAIL_CONFIGURED = bool(app.config.get('MAIL_USERNAME') and app.config.get('MAIL_PASSWORD'))
 OTP_EXPIRY_SECONDS = 300
 
+# ---------------- AUTH / ROLE HELPERS ----------------
+from functools import wraps
+from collections import deque
+
+def _ensure_default_accounts():
+    """Ensure default operator/admin accounts exist with roles."""
+    try:
+        op = db.get_operator(DEFAULT_OP_USER)
+        if not op:
+            db.upsert_operator(DEFAULT_OP_USER, generate_password_hash(DEFAULT_OP_PASS), 'Default Operator', role='station_operator')
+        else:
+            # normalize existing default operator role if missing
+            raw_ops = db._read_json_file(db.OPERATORS_DB_PATH) or []
+            changed = False
+            for o in raw_ops:
+                if o.get('username') == DEFAULT_OP_USER and not o.get('role'):
+                    o['role'] = 'station_operator'
+                    changed = True
+            if changed:
+                db._write_json_file(db.OPERATORS_DB_PATH, raw_ops)
+
+        admin_user = os.environ.get('ADMIN_USERNAME', 'admin').strip() or 'admin'
+        admin_pass = os.environ.get('ADMIN_PASSWORD', 'admin123')
+        admin = db.get_operator(admin_user)
+        if not admin:
+            db.upsert_operator(admin_user, generate_password_hash(admin_pass), 'System Admin', role='admin')
+        else:
+            # ensure configured admin account has admin role
+            raw_ops = db._read_json_file(db.OPERATORS_DB_PATH) or []
+            changed = False
+            for o in raw_ops:
+                if o.get('username') == admin_user and db._normalize_operator_role(o.get('role')) != 'admin':
+                    o['role'] = 'admin'
+                    changed = True
+            if changed:
+                db._write_json_file(db.OPERATORS_DB_PATH, raw_ops)
+    except Exception as e:
+        try:
+            app.logger.exception('Failed ensuring default accounts: %s', e)
+        except Exception:
+            pass
+
+def current_role():
+    role = session.get('role')
+    if role:
+        return role
+    if session.get('user_id'):
+        return 'passenger'
+    if session.get('admin_id'):
+        return 'admin'
+    if session.get('operator_id'):
+        return 'station_operator'
+    return None
+
+def _is_api_request():
+    p = request.path or ''
+    if p.startswith('/api/'):
+        return True
+    accept = (request.headers.get('Accept') or '').lower()
+    if 'application/json' in accept:
+        return True
+    return request.is_json
+
+def require_roles(*roles):
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            role = current_role()
+            if role not in roles:
+                if role is None and not _is_api_request():
+                    if 'admin' in roles:
+                        return redirect(url_for('admin_login'))
+                    if 'station_operator' in roles:
+                        return redirect(url_for('operator_login'))
+                    return redirect(url_for('login'))
+                if _is_api_request():
+                    return jsonify({'status': 'error', 'message': 'Forbidden: insufficient role'}), 403
+                flash('Forbidden: you do not have access to this page.', 'error')
+                if role == 'admin':
+                    return redirect(url_for('admin_dashboard'))
+                if role == 'station_operator':
+                    return redirect(url_for('operator_dashboard'))
+                if role == 'passenger':
+                    return redirect(url_for('dashboard'))
+                return redirect(url_for('login'))
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+# ---------------- RATE LIMITING (in-memory) ----------------
+_RATE_LIMIT_STORE = {}
+_RATE_LIMIT_LOCK = threading.Lock()
+RATE_LIMIT_RULES = {
+    'login': (10, 60),
+    'otp': (5, 60),
+    'register': (10, 300),
+    'wallet': (20, 60),
+    'api': (120, 60),
+    'admin': (60, 60),
+    'operator': (60, 60),
+}
+
+def _rate_limit_key(bucket):
+    ip = request.headers.get('X-Forwarded-For', request.remote_addr or 'unknown').split(',')[0].strip()
+    ident = session.get('user_id') or session.get('operator_id') or session.get('admin_id') or '-'
+    return f"{bucket}:{ip}:{ident}:{request.path}"
+
+def rate_limit(bucket='api', limit=None, window=None):
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            lim, win = RATE_LIMIT_RULES.get(bucket, (60, 60))
+            if limit is not None:
+                lim = limit
+            if window is not None:
+                win = window
+            now = time.time()
+            key = _rate_limit_key(bucket)
+            with _RATE_LIMIT_LOCK:
+                q = _RATE_LIMIT_STORE.get(key)
+                if q is None:
+                    q = deque()
+                    _RATE_LIMIT_STORE[key] = q
+                cutoff = now - win
+                while q and q[0] < cutoff:
+                    q.popleft()
+                if len(q) >= lim:
+                    retry_after = max(1, int(win - (now - q[0])))
+                    if _is_api_request():
+                        resp = jsonify({'status': 'error', 'message': 'Too many requests. Please try again later.', 'retry_after': retry_after})
+                        resp.status_code = 429
+                        resp.headers['Retry-After'] = str(retry_after)
+                        return resp
+                    flash(f'Too many requests. Please wait {retry_after}s and try again.', 'error')
+                    ref = request.referrer
+                    if ref and isinstance(ref, str) and ref.startswith('/') and not ref.startswith('//'):
+                        return redirect(ref), 429
+                    return render_template('login.html', mail_configured=MAIL_CONFIGURED), 429
+                q.append(now)
+                if len(_RATE_LIMIT_STORE) > 5000:
+                    stale = [k for k, dq in list(_RATE_LIMIT_STORE.items()) if (not dq) or (dq[-1] < cutoff)]
+                    for k in stale[:2000]:
+                        _RATE_LIMIT_STORE.pop(k, None)
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+def _safe_int(value, default=None, min_value=None, max_value=None):
+    try:
+        if value is None or (isinstance(value, str) and value.strip() == ''):
+            return default
+        v = int(value)
+    except (TypeError, ValueError):
+        return default
+    if min_value is not None and v < min_value:
+        return default
+    if max_value is not None and v > max_value:
+        return default
+    return v
+
+def _safe_float(value, default=None, min_value=None, max_value=None):
+    try:
+        if value is None or (isinstance(value, str) and value.strip() == ''):
+            return default
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(v):
+        return default
+    if min_value is not None and v < min_value:
+        return default
+    if max_value is not None and v > max_value:
+        return default
+    return v
+
+def _clean_text(value, max_len=200, allow_empty=True):
+    if value is None:
+        return '' if allow_empty else None
+    if not isinstance(value, str):
+        value = str(value)
+    value = value.strip()
+    if len(value) > max_len:
+        value = value[:max_len]
+    if not value and not allow_empty:
+        return None
+    return value
+
 ENROLL_SESSION_TIMEOUT = 300
 _ENROLL_LOCK = threading.RLock()
 
@@ -172,7 +384,23 @@ def _write_enroll_session(kind, token, data):
         tmp = path + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(payload, f)
-        os.replace(tmp, path)
+        last_err = None
+        for _ in range(5):
+            try:
+                os.replace(tmp, path)
+                last_err = None
+                break
+            except PermissionError as e:
+                last_err = e
+                time.sleep(0.05)
+        if last_err:
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(payload, f)
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except Exception:
+                pass
     return payload
 
 
@@ -253,39 +481,67 @@ def _write_enroll_result(kind, token, payload, legacy_path):
     result_dir = _enroll_session_dir()
     with _ENROLL_LOCK:
         if _valid_enroll_token(token):
-            tmp = os.path.join(result_dir, '%s_result_%s.json.tmp' % (kind, token))
-            final = os.path.join(result_dir, '%s_result_%s.json' % (kind, token))
+            if db._pg_enabled():
+                db._write_json_file(os.path.join(result_dir, '%s_result_%s.json' % (kind, token)), data)
+            else:
+                tmp = os.path.join(result_dir, '%s_result_%s.json.tmp' % (kind, token))
+                final = os.path.join(result_dir, '%s_result_%s.json' % (kind, token))
+                with open(tmp, 'w', encoding='utf-8') as f:
+                    json.dump(data, f)
+                os.replace(tmp, final)
+        if db._pg_enabled():
+            db._write_json_file(legacy_path, data)
+        else:
+            tmp = legacy_path + '.tmp'
             with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump(data, f)
-            os.replace(tmp, final)
-        tmp = legacy_path + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(data, f)
-        os.replace(tmp, legacy_path)
+            os.replace(tmp, legacy_path)
 
 
-def _read_enroll_result(kind, token, legacy_path):
+def _read_enroll_result(kind, token, legacy_path, consume=True):
     with _ENROLL_LOCK:
         if _valid_enroll_token(token):
             path = os.path.join(_enroll_session_dir(), '%s_result_%s.json' % (kind, token))
             if os.path.exists(path):
                 with open(path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                os.remove(path)
-                if os.path.exists(legacy_path):
+                if consume:
                     try:
-                        with open(legacy_path, 'r', encoding='utf-8') as f:
-                            legacy = json.load(f)
-                        if str(legacy.get('token')) == str(token):
-                            os.remove(legacy_path)
+                        os.remove(path)
                     except Exception:
                         pass
+                    if os.path.exists(legacy_path):
+                        try:
+                            with open(legacy_path, 'r', encoding='utf-8') as f:
+                                legacy = json.load(f)
+                            if str(legacy.get('token')) == str(token):
+                                os.remove(legacy_path)
+                        except Exception:
+                            pass
                 return data
+            # fallback: legacy result file may match this token
+            if os.path.exists(legacy_path):
+                try:
+                    with open(legacy_path, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                    if str(data.get('token')) == str(token):
+                        if consume:
+                            try:
+                                os.remove(legacy_path)
+                            except Exception:
+                                pass
+                        return data
+                except Exception:
+                    pass
             return None
         if os.path.exists(legacy_path):
             with open(legacy_path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-            os.remove(legacy_path)
+            if consume:
+                try:
+                    os.remove(legacy_path)
+                except Exception:
+                    pass
             return data
     return None
 
@@ -469,14 +725,63 @@ def _send_otp_email(to_email, otp, user_name='Passenger'):
         return False, str(exc)
 
 
+@app.errorhandler(Exception)
+def _handle_unexpected_error(err):
+    # Let HTTP exceptions (like 404) keep their normal behavior
+    try:
+        from werkzeug.exceptions import HTTPException
+        if isinstance(err, HTTPException):
+            # For API requests return JSON
+            if _is_api_request():
+                return jsonify({'status': 'error', 'message': err.description}), err.code
+            return err
+    except Exception:
+        pass
+    try:
+        app.logger.exception('Unhandled error: %s', err)
+    except Exception:
+        pass
+    if _is_api_request():
+        return jsonify({'status': 'error', 'message': 'Internal server error'}), 500
+    try:
+        flash('Something went wrong. Please try again.', 'error')
+    except Exception:
+        pass
+    # safest fallback
+    role = current_role()
+    if role == 'admin':
+        return redirect(url_for('admin_dashboard'))
+    if role == 'station_operator':
+        return redirect(url_for('operator_dashboard'))
+    return redirect(url_for('login'))
+
+
+@app.errorhandler(429)
+def _handle_429(err):
+    if _is_api_request():
+        return jsonify({'status': 'error', 'message': 'Too many requests. Please try again later.'}), 429
+    flash('Too many requests. Please try again later.', 'error')
+    return redirect(request.referrer or url_for('login'))
+
+
+# Ensure default accounts exist (admin/operator roles)
+try:
+    _ensure_default_accounts()
+except Exception:
+    pass
+
+
 # ==========================================================================
 # PASSENGER PORTAL
 # ==========================================================================
 @app.route('/')
 def index():
-    if 'user_id' in session:
+    role = current_role()
+    if role == 'passenger' and session.get('user_id'):
         return redirect(url_for('dashboard'))
-    if 'operator_id' in session:
+    if role == 'admin' and session.get('admin_id'):
+        return redirect(url_for('admin_dashboard'))
+    if role == 'station_operator' and session.get('operator_id'):
         return redirect(url_for('operator_dashboard'))
     return render_template('login.html', mail_configured=MAIL_CONFIGURED)
 
@@ -492,10 +797,11 @@ def login():
 
 
 @app.route('/send-otp', methods=['POST'])
+@rate_limit('otp')
 def send_otp():
     data = request.get_json(silent=True) or request.form
-    email = (data.get('email') or '').strip().lower()
-    is_registration = data.get('registration', False)
+    email = _clean_text((data.get('email') or ''), max_len=254).lower()
+    is_registration = bool(data.get('registration', False))
 
     if not email:
         return jsonify({'success': False, 'message': 'Email is required.'}), 400
@@ -538,32 +844,22 @@ def send_otp():
         session['otp_email'] = email
         session['otp_expiry'] = time.time() + OTP_EXPIRY_SECONDS
 
-    sent, send_err = _send_otp_email(email, otp, user_name)
+    # Demo mode: show OTP on screen (no email sending).
     masked = email[0:2] + '***' + email[email.find('@'):] if '@' in email else email
-    if sent:
-        return jsonify({
-            'success': True,
-            'message': f'OTP sent to {email}.',
-            'demo_otp': None,
-            'masked_email': masked
-        })
-
-    # Demo fallback when SMTP not configured or delivery fails (keeps demo usable).
-    reason = '' if not MAIL_CONFIGURED else ' (email delivery failed, demo OTP shown)'
     return jsonify({
         'success': True,
-        'message': f'Demo OTP{reason}: {otp}',
+        'message': f'Demo OTP (for testing): {otp}',
         'demo_otp': otp,
-        'masked_email': masked,
-        'smtp_error': send_err if MAIL_CONFIGURED else None
+        'masked_email': masked
     })
 
 
 @app.route('/verify-otp', methods=['POST'])
+@rate_limit('login')
 def verify_otp():
     data = request.get_json(silent=True) or request.form
-    email = (data.get('email') or '').strip().lower()
-    otp_input = (data.get('otp') or '').strip()
+    email = _clean_text((data.get('email') or ''), max_len=254).lower()
+    otp_input = _clean_text((data.get('otp') or ''), max_len=12)
 
     ok, err = validate_email(email)
     if not ok:
@@ -598,8 +894,10 @@ def verify_otp():
     session.pop('otp_email', None)
     session.pop('otp_expiry', None)
 
+    session.clear()
     session['user_id'] = user['id']
     session['user_name'] = user['name']
+    session['role'] = 'passenger'
 
     # Report the wallet state on login so the page can warn the passenger
     # immediately instead of waiting until they touch the sensor.
@@ -620,6 +918,7 @@ def verify_otp():
 
 
 @app.route('/register', methods=['GET', 'POST'])
+@rate_limit('register')
 def register():
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
@@ -733,8 +1032,10 @@ def register():
                     return render_template('register.html')
                 db.add_log('INFO', f'Fingerprint linked to user on registration - user_id={existing_user["id"]} fingerprint_id={fingerprint_id}')
 
+            session.clear()
             session['user_id'] = existing_user['id']
             session['user_name'] = name
+            session['role'] = 'passenger'
             if fingerprint_enabled:
                 flash(i18n.tr('reg_success'), 'success')
             else:
@@ -765,8 +1066,10 @@ def register():
             session.pop('reg_email', None)
             session.pop('reg_otp_expiry', None)
             
+            session.clear()
             session['user_id'] = user_id
             session['user_name'] = name
+            session['role'] = 'passenger'
             if fingerprint_enabled and fingerprint_id:
                 flash(i18n.tr('reg_success_fp', fp_id=fingerprint_id, user_id=user_id), 'success')
             else:
@@ -779,6 +1082,7 @@ def register():
 
 
 @app.route('/dashboard')
+@require_roles('passenger')
 def dashboard():
     if 'user_id' not in session:
         return redirect(url_for('login'))
@@ -796,6 +1100,7 @@ def dashboard():
     travel_history = db.get_travel_history(user_id, limit=500) or []
     transactions = db.get_transactions(user_id, limit=500) or []
     active_travel = db.get_active_travel(user_id)
+    recent_denials = db.get_denials(user_id, limit=10) if hasattr(db, 'get_denials') else []
 
     # A missing wallet counts as a zero balance, so a freshly registered
     # passenger immediately sees the insufficient-funds warning instead of a
@@ -809,6 +1114,8 @@ def dashboard():
         default=0
     )
     pending_denial = db.get_denial(user_id)
+    concession = db.get_user_concession(user_id)
+    active_concession = db.get_active_concession_for_user(user_id)
 
     return render_template(
         'dashboard.html',
@@ -825,11 +1132,16 @@ def dashboard():
         active_travel=active_travel,
         min_balance=svc.MINIMUM_BALANCE,
         blocked_max_id=blocked_max_id,
-        pending_denial=pending_denial
+        pending_denial=pending_denial,
+        concession=concession,
+        active_concession=active_concession,
+        recent_denials=recent_denials
     )
 
 
 @app.route('/wallet/create', methods=['GET', 'POST'])
+@require_roles('passenger')
+@rate_limit('wallet')
 def create_wallet():
     if 'user_id' not in session:
         return redirect(url_for('login'))
@@ -871,12 +1183,63 @@ def logout():
     return redirect(url_for('login'))
 
 
+@app.route('/concession/apply', methods=['POST'])
+@require_roles('passenger')
+@rate_limit('api')
+def concession_apply():
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+    user_id = session['user_id']
+    user = db.get_user_by_id(user_id)
+    if not user:
+        session.clear()
+        return redirect(url_for('login'))
+
+    form = request.form
+    files = request.files
+    rec, err = db.create_concession_application(user_id, form, files)
+    if err:
+        flash(err, 'error')
+        return redirect(url_for('dashboard') + '#concession')
+    db.add_log('INFO', f"CONCESSION APPLIED: user={user_id} category={rec.get('category')} id={rec.get('id')}")
+    flash('Concession application submitted. Status: PENDING (admin approval required).', 'success')
+    return redirect(url_for('dashboard') + '#concession')
+
+
+@app.route('/concession/document/<concession_id>/<doc_type>')
+@require_roles('passenger', 'station_operator', 'admin')
+def concession_document(concession_id, doc_type):
+    # Allow owner (passenger) or station operator/admin
+    role = current_role()
+    rec = db.get_concession_by_id(concession_id)
+    if not rec:
+        return ('Not found', 404)
+    if role == 'passenger':
+        if str(rec.get('user_id')) != str(session.get('user_id')):
+            return jsonify({'status': 'error', 'message': 'Forbidden'}), 403
+    # station_operator/admin allowed
+    mapping = {
+        'student_id_card': rec.get('student_id_card_file'),
+        'bonafide': rec.get('bonafide_file'),
+        'age_proof': rec.get('age_proof_file'),
+    }
+    fname = mapping.get(doc_type)
+    if not fname:
+        return ('Not found', 404)
+    path = os.path.join(db.CONCESSION_DOCS_DIR, fname)
+    if not os.path.exists(path):
+        return ('Not found', 404)
+    return send_file(path)
+
+
 @app.route('/wallet/recharge', methods=['POST'])
+@require_roles('passenger')
+@rate_limit('wallet')
 def wallet_recharge():
     if 'user_id' not in session:
         return redirect(url_for('login'))
-    amount = float(request.form.get('amount', 0))
-    transaction_id = request.form.get('transaction_id', '')
+    amount = _safe_float(request.form.get('amount', 0), default=0.0, min_value=1.0, max_value=100000.0)
+    transaction_id = _clean_text(request.form.get('transaction_id', ''), max_len=64)
     
     if amount <= 0:
         flash(i18n.tr('invalid_amount'), 'error')
@@ -903,32 +1266,286 @@ def wallet_recharge():
 # OPERATOR PORTAL (SIMULATION MODE)
 # ==========================================================================
 @app.route('/operator/login', methods=['GET', 'POST'])
+@rate_limit('login')
 def operator_login():
     if request.method == 'POST':
-        username = request.form.get('username', '').strip()
-        password = request.form.get('password', '')
+        username = _clean_text(request.form.get('username', ''), max_len=80)
+        password = request.form.get('password', '') or ''
+        if not username or not password or len(password) > 200:
+            flash(i18n.tr('err_invalid_credentials'), 'error')
+            return render_template('operator_login.html'), 400
         op = db.get_operator(username)
-        if not op:
+        if not op or not check_password_hash(op['password'], password):
             flash(i18n.tr('err_invalid_credentials'), 'error')
-        elif check_password_hash(op['password'], password):
-            session['operator_id'] = op['id']
-            session['operator_name'] = op['name']
-            flash(i18n.tr('op_login_success'), 'success')
-            return redirect(url_for('operator_dashboard'))
-        else:
-            flash(i18n.tr('err_invalid_credentials'), 'error')
+            return render_template('operator_login.html'), 401
+
+        role = db._normalize_operator_role(op.get('role'))
+        status = str(op.get('status') or 'APPROVED').upper()
+        if role != 'admin' and status != 'APPROVED':
+            msg = 'Your operator account is pending admin approval.' if status == 'PENDING' else 'Your operator account is not approved. Contact admin.'
+            flash(msg, 'error')
+            return render_template('operator_login.html'), 403
+
+        session.clear()
+        if role == 'admin':
+            session['admin_id'] = op['id']
+            session['admin_name'] = op['name']
+            session['role'] = 'admin'
+            flash('Admin login successful.', 'success')
+            return redirect(url_for('admin_dashboard'))
+
+        session['operator_id'] = op['id']
+        session['operator_name'] = op['name']
+        session['operator_username'] = op.get('username')
+        session['role'] = 'station_operator'
+        flash(i18n.tr('op_login_success'), 'success')
+        return redirect(url_for('operator_dashboard'))
     return render_template('operator_login.html')
+
+
+@app.route('/operator/signup', methods=['GET', 'POST'])
+@rate_limit('register')
+def operator_signup():
+    stations = db.get_all_stations() or []
+    if request.method == 'POST':
+        name = _clean_text(request.form.get('name', ''), max_len=100)
+        username = _clean_text(request.form.get('username', ''), max_len=80)
+        phone = _clean_text(request.form.get('phone', ''), max_len=20)
+        employee_id = _clean_text(request.form.get('employee_id', ''), max_len=40)
+        station_id = _safe_int(request.form.get('station_id'), default=None, min_value=1, max_value=999999)
+        password = request.form.get('password', '') or ''
+        confirm = request.form.get('confirm_password', '') or ''
+
+        if not name or not username or not password:
+            flash('Name, username and password are required.', 'error')
+            return render_template('operator_signup.html', stations=stations), 400
+        if len(username) < 3 or not re.fullmatch(r'[A-Za-z0-9_.-]+', username):
+            flash('Username must be 3+ chars and contain only letters, numbers, dot, underscore or dash.', 'error')
+            return render_template('operator_signup.html', stations=stations), 400
+        if len(password) < 6 or len(password) > 200:
+            flash('Password must be 6-200 characters.', 'error')
+            return render_template('operator_signup.html', stations=stations), 400
+        if password != confirm:
+            flash('Passwords do not match.', 'error')
+            return render_template('operator_signup.html', stations=stations), 400
+        if phone and not re.fullmatch(r'\+?\d{10,15}', phone):
+            flash('Phone must be 10-15 digits.', 'error')
+            return render_template('operator_signup.html', stations=stations), 400
+
+        valid_station_ids = {int(s.get('id')) for s in stations if s.get('id') is not None}
+        if station_id is not None and station_id not in valid_station_ids:
+            flash('Invalid station selected.', 'error')
+            return render_template('operator_signup.html', stations=stations), 400
+        station_name = ''
+        if station_id is not None:
+            st = db.get_station_by_id(station_id)
+            station_name = st.get('name') if st else ''
+
+        # Prevent taking admin username / existing username
+        existing = db.get_operator(username)
+        if existing:
+            flash('Username already exists. Please choose another.', 'error')
+            return render_template('operator_signup.html', stations=stations), 400
+
+        rec, err = db.create_operator_signup(
+            username=username,
+            password_hash=generate_password_hash(password),
+            name=name,
+            station_id=station_id,
+            station_name=station_name,
+            phone=phone,
+            employee_id=employee_id
+        )
+        if err:
+            flash(err, 'error')
+            return render_template('operator_signup.html', stations=stations), 400
+
+        db.add_log('INFO', f"OPERATOR SIGNUP PENDING: username={username} name={name} station={station_name or station_id}")
+        flash('Signup submitted. Wait for admin approval before login.', 'success')
+        return redirect(url_for('operator_login'))
+
+    return render_template('operator_signup.html', stations=stations)
 
 
 @app.route('/operator/logout')
 def operator_logout():
-    session.pop('operator_id', None)
-    session.pop('operator_name', None)
+    session.clear()
     flash(i18n.tr('op_logout_success'), 'info')
     return redirect(url_for('operator_login'))
 
 
+# ---------------- ADMIN PORTAL ----------------
+@app.route('/admin/login', methods=['GET', 'POST'])
+@rate_limit('login')
+def admin_login():
+    # Reuse operator login page for simplicity (same credentials form)
+    if request.method == 'POST':
+        username = _clean_text(request.form.get('username', ''), max_len=80)
+        password = request.form.get('password', '') or ''
+        if not username or not password or len(password) > 200:
+            flash('Invalid credentials.', 'error')
+            return render_template('operator_login.html', admin_mode=True), 400
+        op = db.get_operator(username)
+        if not op or not check_password_hash(op['password'], password):
+            flash('Invalid credentials.', 'error')
+            return render_template('operator_login.html', admin_mode=True), 401
+        role = db._normalize_operator_role(op.get('role'))
+        if role != 'admin':
+            return jsonify({'status': 'error', 'message': 'Forbidden: admin role required'}), 403
+        session.clear()
+        session['admin_id'] = op['id']
+        session['admin_name'] = op['name']
+        session['role'] = 'admin'
+        flash('Admin login successful.', 'success')
+        return redirect(url_for('admin_dashboard'))
+    if current_role() == 'admin':
+        return redirect(url_for('admin_dashboard'))
+    return render_template('operator_login.html', admin_mode=True)
+
+
+@app.route('/admin/logout')
+def admin_logout():
+    session.clear()
+    flash('Logged out successfully.', 'info')
+    return redirect(url_for('admin_login'))
+
+
+@app.route('/admin', methods=['GET', 'POST'])
+@require_roles('admin')
+@rate_limit('admin')
+def admin_dashboard():
+    stations = db.get_all_stations() or []
+    sim = db.get_simulation_config() or {'entry_station_id': 1, 'exit_station_id': 3}
+    entry_station = db.get_station_by_id(sim.get('entry_station_id')) if sim else None
+    exit_station = db.get_station_by_id(sim.get('exit_station_id')) if sim else None
+
+    if request.method == 'POST':
+        form_action = _clean_text(request.form.get('action', 'update_gate'), max_len=40)
+        if form_action == 'update_gate':
+            entry_id = _safe_int(request.form.get('entry_station_id'), default=None, min_value=1, max_value=999999)
+            exit_id = _safe_int(request.form.get('exit_station_id'), default=None, min_value=1, max_value=999999)
+            valid_ids = {int(s.get('id')) for s in stations if s.get('id') is not None}
+            if entry_id not in valid_ids or exit_id not in valid_ids:
+                flash('Invalid station selection.', 'error')
+                return redirect(url_for('admin_dashboard'))
+            db.set_simulation_config(entry_id, exit_id)
+            new_entry = db.get_station_by_id(entry_id)
+            new_exit = db.get_station_by_id(exit_id)
+            fare = db.get_fare(entry_id, exit_id)
+            db.add_log('INFO', f"ADMIN GATE CONFIG: entry={entry_id} exit={exit_id} by={session.get('admin_name')}")
+            flash('Gate configuration updated: Entry=%s, Exit=%s (Fare Rs.%s).' % (
+                (new_entry['name'] if new_entry else '?'),
+                (new_exit['name'] if new_exit else '?'),
+                int(fare or 0)
+            ), 'success')
+            return redirect(url_for('admin_dashboard'))
+        flash('Invalid admin action.', 'error')
+        return redirect(url_for('admin_dashboard'))
+
+    # Stats / totals
+    total_collection = float(db.get_total_collection() or 0.0)
+    travels = db.get_travel_history(limit=100000) or []
+    total_journeys = len(travels)
+    completed_journeys = len([t for t in travels if (t.get('status') or '').upper() == 'COMPLETED'])
+    station_journeys = db.get_travel_counts_by_station() if hasattr(db, 'get_travel_counts_by_station') else []
+    operators = db.get_all_operators() if hasattr(db, 'get_all_operators') else []
+    station_operators = [o for o in operators if o.get('role') == 'station_operator']
+    approved_station_operators = [o for o in station_operators if o.get('status') == 'APPROVED']
+    pending_station_operators = [o for o in station_operators if o.get('status') == 'PENDING']
+    anomaly_summary = db.get_anomaly_summary() if hasattr(db, 'get_anomaly_summary') else {'anomalies': [], 'penalty_total': 0.0, 'count': 0}
+    anomalies = anomaly_summary.get('anomalies', [])
+    # enrich anomaly rows
+    users_map = {str(u.get('id')): u for u in (db.get_all_users() or [])}
+    op_map = {str(o.get('id')): o for o in operators}
+    anomaly_rows = []
+    for r in anomalies:
+        row = dict(r)
+        u = users_map.get(str(r.get('user_id'))) or {}
+        assigned = op_map.get(str(r.get('assigned_operator_id'))) if r.get('assigned_operator_id') else None
+        row['user_name'] = row.get('user_name') or u.get('name') or ''
+        row['user_email'] = u.get('email') or ''
+        row['user_mobile'] = u.get('mobile') or ''
+        row['assigned_operator_name'] = (assigned.get('name') if assigned else None) or row.get('assigned_operator_name')
+        row['assigned_operator_username'] = (assigned.get('username') if assigned else None) or row.get('assigned_operator_username')
+        anomaly_rows.append(row)
+
+    # transactions for admin money visibility
+    recent_transactions = db.get_transactions(limit=20) if hasattr(db, 'get_transactions') else []
+    # get_transactions in json_db expects user_id; fallback: read all
+    try:
+        all_tx = db._read_json_file(db.TRANSACTIONS_DB_PATH) or []
+        recent_transactions = sorted(all_tx, key=lambda x: str(x.get('time') or ''), reverse=True)[:20]
+    except Exception:
+        pass
+
+    fare_preview = db.get_fare(sim.get('entry_station_id'), sim.get('exit_station_id')) if sim else 0
+    return render_template(
+        'admin.html',
+        stations=stations,
+        sim=sim,
+        entry_station=entry_station,
+        exit_station=exit_station,
+        total_collection=total_collection,
+        total_journeys=total_journeys,
+        completed_journeys=completed_journeys,
+        station_journeys=station_journeys,
+        operators=operators,
+        station_operators=station_operators,
+        approved_station_operators=approved_station_operators,
+        pending_station_operators=pending_station_operators,
+        anomaly_rows=anomaly_rows,
+        penalty_total=anomaly_summary.get('penalty_total', 0.0),
+        anomaly_count=anomaly_summary.get('count', 0),
+        recent_transactions=recent_transactions,
+        fare_preview=fare_preview or 0,
+        admin_name=session.get('admin_name', 'Admin')
+    )
+
+
+
+@app.route('/admin/operators/<operator_id>/status', methods=['POST'])
+@require_roles('admin')
+@rate_limit('admin')
+def admin_operator_status(operator_id):
+    action = _clean_text(request.form.get('action', ''), max_len=20).upper()
+    status_map = {'APPROVE': 'APPROVED', 'REJECT': 'REJECTED', 'DISABLE': 'DISABLED'}
+    new_status = status_map.get(action)
+    if not new_status:
+        return jsonify({'status': 'error', 'message': 'Invalid action'}), 400
+    rec, err = db.set_operator_status(operator_id, new_status)
+    if err:
+        if _is_api_request():
+            return jsonify({'status': 'error', 'message': err}), 400
+        flash(err, 'error')
+        return redirect(url_for('admin_dashboard'))
+    db.add_log('INFO', f"ADMIN OPERATOR {new_status}: id={operator_id} by={session.get('admin_name')}")
+    flash(f'Operator {rec.get("username")} marked {new_status}.', 'success')
+    return redirect(url_for('admin_dashboard'))
+
+
+@app.route('/admin/anomaly/<report_id>/assign', methods=['POST'])
+@require_roles('admin')
+@rate_limit('admin')
+def admin_assign_anomaly(report_id):
+    operator_id = _clean_text(request.form.get('operator_id', ''), max_len=40)
+    if operator_id == '':
+        operator_id = None
+    rec, err = db.assign_anomaly_to_operator(report_id, operator_id)
+    if err:
+        if _is_api_request():
+            return jsonify({'status': 'error', 'message': err}), 400
+        flash(err, 'error')
+        return redirect(url_for('admin_dashboard') + '#anomalies')
+    if operator_id:
+        flash(f"Anomaly assigned to {rec.get('assigned_operator_name')}.", 'success')
+    else:
+        flash('Anomaly assignment cleared.', 'success')
+    db.add_log('INFO', f"ANOMALY ASSIGNED: report={report_id} operator={operator_id} by={session.get('admin_name')}")
+    return redirect(url_for('admin_dashboard') + '#anomalies')
+
 @app.route('/operator', methods=['GET', 'POST'])
+@require_roles('station_operator')
+@rate_limit('operator')
 def operator_dashboard():
     if 'operator_id' not in session:
         return redirect(url_for('operator_login'))
@@ -942,34 +1559,69 @@ def operator_dashboard():
     exit_station = db.get_station_by_id(sim['exit_station_id']) if sim else None
 
     if request.method == 'POST':
-        entry_id = int(request.form.get('entry_station_id', 1))
-        exit_id = int(request.form.get('exit_station_id', 3))
-        db.set_simulation_config(entry_id, exit_id)
-        new_entry = db.get_station_by_id(entry_id)
-        new_exit = db.get_station_by_id(exit_id)
-        fare = db.get_fare(entry_id, exit_id)
-        flash('Stations updated: Entry=%s, Exit=%s (Fare Rs.%d).' % (
-            (new_entry['name'] if new_entry else '?'),
-            (new_exit['name'] if new_exit else '?'),
-            int(fare)
-        ), 'success')
+        # Gate configuration moved to Admin dashboard.
+        if _is_api_request():
+            return jsonify({'status': 'error', 'message': 'Forbidden: gate configuration is managed by admin'}), 403
+        flash('Gate configuration is managed by Admin.', 'error')
         return redirect(url_for('operator_dashboard'))
 
     stats = {
         'total_users': db.get_all_users_count() or 0,
-        'total_collection': db.get_total_collection() or 0.0,
         'today_trips': db.get_today_trips_count() or 0,
     }
 
     recent_travels = db.get_travel_history(limit=15) or []
+    # Hide fare/money details from station operator view (admin-only)
+    for t in recent_travels:
+        if isinstance(t, dict):
+            t.pop('fare', None)
+            t.pop('original_fare', None)
+            t.pop('discount_amount', None)
+            t.pop('discount_percent', None)
     hw_status = app.config.get('ESP32_ONLINE', False)
     hw_last = app.config.get('ESP32_LAST_PING', 'Never')
     devices = db.get_all_devices() or []
     logs = db.get_logs(limit=10) or []
     fraud_reports = db.get_fraud_reports(limit=15) or []
-    fare_preview = db.get_fare(sim['entry_station_id'], sim['exit_station_id']) if sim else 0
     face_pending = _read_face_pending()
     face_enrollment_active = bool(face_pending and face_pending.get('enrollment_active') and (time.time() - float(face_pending.get('timestamp', 0) or 0) <= FACE_ENROLL_TIMEOUT))
+
+    # Concession management data (admin view)
+    concessions = db.get_concessions() or []
+    users_map = {str(u.get('id')): u for u in (db.get_all_users() or [])}
+    concession_rows = []
+    for c in concessions:
+        u = users_map.get(str(c.get('user_id'))) or {}
+        row = dict(c)
+        row['user_name'] = u.get('name') or c.get('full_name') or ''
+        row['user_email'] = u.get('email') or ''
+        row['user_mobile'] = u.get('mobile') or ''
+        concession_rows.append(row)
+    student_concessions = [r for r in concession_rows if (r.get('category') or '').upper() == 'STUDENT']
+    senior_concessions = [r for r in concession_rows if (r.get('category') or '').upper() == 'SENIOR']
+
+    # Travel-time anomaly cases (stuck passengers) assigned to this operator
+    op_id = session.get('operator_id')
+    operator_record = db.get_operator_by_id(op_id) if hasattr(db, 'get_operator_by_id') else db.get_operator(session.get('operator_username') or '')
+    active_travels = db.get_all_active_travels() or []
+    active_by_user = {str(t.get('user_id')): t for t in active_travels}
+    all_anomaly_reports = [r for r in (db._read_json_file(db.FRAUD_REPORTS_DB_PATH) or []) if (r.get('type') or '').upper() == 'TRAVEL_TIME_ANOMALY']
+    anomaly_rows = []
+    for r in all_anomaly_reports:
+        assigned_id = r.get('assigned_operator_id')
+        # show only anomalies assigned to this operator
+        if str(assigned_id) != str(op_id):
+            continue
+        row = dict(r)
+        u = users_map.get(str(r.get('user_id'))) or {}
+        active = active_by_user.get(str(r.get('user_id')))
+        row['user_name'] = row.get('user_name') or u.get('name') or ''
+        row['user_email'] = u.get('email') or ''
+        row['user_mobile'] = u.get('mobile') or ''
+        row['active_travel'] = active
+        row['is_stuck'] = bool(active)
+        anomaly_rows.append(row)
+    anomaly_rows.sort(key=lambda x: str(x.get('time') or ''), reverse=True)
 
     return render_template(
         'operator.html',
@@ -984,18 +1636,145 @@ def operator_dashboard():
         devices=devices,
         logs=logs,
         fraud_reports=fraud_reports,
-        fare_preview=fare_preview or 0,
         face_enrollment_active=face_enrollment_active,
-        operator_name=session.get('operator_name', 'Operator')
+        operator_name=session.get('operator_name', 'Operator'),
+        operator_record=operator_record or {},
+        student_concessions=student_concessions,
+        senior_concessions=senior_concessions,
+        anomaly_rows=anomaly_rows
     )
 
 
+@app.route('/operator/concession/<concession_id>/<action>', methods=['POST'])
+@require_roles('station_operator', 'admin')
+@rate_limit('operator')
+def operator_concession_action(concession_id, action):
+    if current_role() not in ('station_operator', 'admin'):
+        return redirect(url_for('operator_login'))
+    remarks = (request.form.get('remarks') or '').strip()
+    reviewer = session.get('operator_name', 'Operator')
+    rec, err = db.review_concession(concession_id, action, reviewer=reviewer, remarks=remarks)
+    if err:
+        flash(err, 'error')
+    else:
+        db.add_log('INFO', f"CONCESSION {action.upper()}: id={concession_id} user={rec.get('user_id')} status={rec.get('status')} by={reviewer}")
+        flash(f'Concession {action.lower()}d successfully.', 'success')
+    return redirect(url_for('operator_dashboard') + '#concessions')
+
+
+@app.route('/operator/anomaly/<report_id>/resolve', methods=['POST'])
+@require_roles('station_operator', 'admin')
+@rate_limit('operator')
+def operator_anomaly_resolve(report_id):
+    if current_role() not in ('station_operator', 'admin'):
+        return redirect(url_for('operator_login'))
+    report = db.get_fraud_report_by_id(report_id)
+    if not report:
+        flash('Report not found.', 'error')
+        return redirect(url_for('operator_dashboard') + '#anomalies')
+
+    if (report.get('type') or '').upper() != 'TRAVEL_TIME_ANOMALY':
+        flash('Only travel time anomaly reports can be handled here.', 'error')
+        return redirect(url_for('operator_dashboard') + '#anomalies')
+
+    if current_role() == 'station_operator':
+        if str(report.get('assigned_operator_id')) != str(session.get('operator_id')):
+            return jsonify({'status': 'error', 'message': 'Forbidden: anomaly not assigned to this operator'}), 403
+
+    action = (request.form.get('action') or '').strip().lower()  # allow_exit / reject
+    note = (request.form.get('operator_note') or '').strip()
+    penalty_amount = (request.form.get('penalty_amount') or '').strip()
+    reviewer = session.get('operator_name', 'Operator')
+    now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+    updates = {
+        'operator_note': note,
+        'resolved_by': reviewer,
+        'resolved_at': now,
+    }
+
+    # Optional penalty bill upload (proof)
+    bill = request.files.get('penalty_bill')
+    if bill and getattr(bill, 'filename', ''):
+        try:
+            fname = db.save_penalty_document(bill, f"penalty_{report.get('user_id')}_{report_id}")
+            updates['penalty_bill_file'] = fname
+        except Exception as e:
+            flash(f'Penalty bill upload failed: {e}', 'error')
+            return redirect(url_for('operator_dashboard') + '#anomalies')
+
+    if penalty_amount:
+        try:
+            updates['penalty_amount'] = float(penalty_amount)
+        except Exception:
+            updates['penalty_amount'] = penalty_amount
+
+    if action == 'allow_exit':
+        # Allow one exit for the same stuck travel (operator decision after rule break/penalty paid)
+        active_travel = db.get_active_travel(report.get('user_id'))
+        updates['status'] = 'APPROVED_EXIT'
+        updates['operator_action'] = 'ALLOW_EXIT'
+        updates['exit_allowed'] = True
+        updates['override_status'] = 'ACTIVE'
+        # Bind override to the current active travel when available; if not found,
+        # still save approval so the stuck passenger can exit on next scan.
+        updates['travel_entry_time'] = (active_travel or {}).get('entry_time') or report.get('travel_entry_time')
+        db.update_fraud_report(report_id, updates)
+        db.add_log('WARN', f"ANOMALY OVERRIDE GRANTED: report={report_id} user={report.get('user_id')} by={reviewer} note={note} active_travel={bool(active_travel)}")
+        if active_travel:
+            flash('Exit permission granted (one-time). Penalty/proof saved. Ask passenger to scan again at EXIT gate now.', 'success')
+        else:
+            flash('Exit permission granted (one-time) and saved. No active IN_PROGRESS travel was found right now; passenger should scan at EXIT gate again.', 'success')
+    elif action == 'reject':
+        updates['status'] = 'REJECTED'
+        updates['operator_action'] = 'REJECT'
+        updates['exit_allowed'] = False
+        updates['override_status'] = 'CANCELLED'
+        db.update_fraud_report(report_id, updates)
+        db.add_log('INFO', f"ANOMALY OVERRIDE REJECTED: report={report_id} user={report.get('user_id')} by={reviewer}")
+        flash('Anomaly request rejected. Passenger remains blocked until rule is satisfied or approved.', 'info')
+    else:
+        # Save note/bill only
+        if not note and not updates.get('penalty_bill_file') and not penalty_amount:
+            flash('No changes provided.', 'error')
+            return redirect(url_for('operator_dashboard') + '#anomalies')
+        updates['status'] = report.get('status') or 'OPEN'
+        updates['operator_action'] = report.get('operator_action') or 'NOTE'
+        db.update_fraud_report(report_id, updates)
+        flash('Anomaly report updated.', 'success')
+
+    return redirect(url_for('operator_dashboard') + '#anomalies')
+
+
+@app.route('/operator/anomaly/penalty/<report_id>')
+@require_roles('station_operator', 'admin')
+def operator_anomaly_penalty(report_id):
+    if current_role() not in ('station_operator', 'admin'):
+        return redirect(url_for('operator_login'))
+    report = db.get_fraud_report_by_id(report_id)
+    if not report or not report.get('penalty_bill_file'):
+        return ('Not found', 404)
+    if current_role() == 'station_operator' and str(report.get('assigned_operator_id')) != str(session.get('operator_id')):
+        return jsonify({'status': 'error', 'message': 'Forbidden: anomaly not assigned to this operator'}), 403
+    path = os.path.join(db.PENALTY_DOCS_DIR, report['penalty_bill_file'])
+    if not os.path.exists(path):
+        return ('Not found', 404)
+    return send_file(path)
+
+
 @app.route('/emergency/gate', methods=['POST'])
+@require_roles('station_operator', 'admin')
+@rate_limit('operator')
 def emergency_gate():
-    action = request.form.get('action', 'OPEN')
-    db.add_log('ALERT', f"Emergency Gate {action} triggered by {session.get('operator_name','?')}")
+    action = _clean_text(request.form.get('action', 'OPEN'), max_len=20).upper()
+    if action not in ('OPEN', 'CLOSE', 'RESET'):
+        action = 'OPEN'
+    actor = session.get('operator_name') or session.get('admin_name') or 'unknown'
+    db.add_log('ALERT', f"Emergency Gate {action} triggered by {actor}")
     flash(f'Emergency signal: Gate {action} sent to ESP32.', 'success')
     app.config['EMERGENCY_GATE'] = action
+    if current_role() == 'admin':
+        return redirect(url_for('admin_dashboard'))
     return redirect(url_for('operator_dashboard'))
 
 
@@ -1003,6 +1782,7 @@ def emergency_gate():
 # REST API - FINGERPRINT / DEVICE
 # ==========================================================================
 @app.route('/api/hardware/enroll_request', methods=['POST'])
+@rate_limit('api')
 def api_hardware_enroll_request():
     """Frontend requests to start fingerprint enrollment"""
     data = request.get_json(silent=True) or request.form
@@ -1088,8 +1868,21 @@ def api_hardware_enroll_request():
         except Exception:
             pass
 
+    # Clear stale/old pending fingerprint enroll sessions so the entry gate
+    # does not get blocked by "multiple pending" and always receives the latest
+    # registration request.
+    try:
+        for old_sess in _list_enroll_sessions('fingerprint'):
+            old_tok = old_sess.get('token')
+            age = time.time() - float(old_sess.get('timestamp') or 0)
+            # remove expired or previous pending sessions (single active registration flow)
+            if (not _valid_enroll_token(old_tok)) or age > ENROLL_SESSION_TIMEOUT or True:
+                _clear_enroll_pending('fingerprint', old_tok, enroll_file)
+    except Exception:
+        pass
+
     token = _request_enroll_token()
-    session = _write_enroll_pending('fingerprint', token, {
+    enroll_session = _write_enroll_pending('fingerprint', token, {
         'user_id': user_id,
         'email': email,
         'request_ip': request.remote_addr,
@@ -1108,6 +1901,7 @@ def api_hardware_enroll_request():
 
 
 @app.route('/api/hardware/enroll_complete', methods=['POST'])
+@rate_limit('api')
 def api_hardware_enroll_complete():
     """ESP8266 submits fingerprint ID after successful enrollment with email association"""
     data = request.get_json(silent=True) or request.form
@@ -1230,6 +2024,7 @@ def api_hardware_enroll_complete():
 
 
 @app.route('/api/hardware/check_enrollment_status', methods=['GET'])
+@rate_limit('api')
 def api_check_enrollment_status():
     """Check if there's a pending enrollment request and return next available ID"""
     token = request.args.get('enrollment_token')
@@ -1242,7 +2037,15 @@ def api_check_enrollment_status():
             # Session may have been cleared after completion; treat as completed
             # when a matching result exists so the frontend can fetch it.
             result_path = os.path.join(_enroll_session_dir(), 'fingerprint_result_%s.json' % token)
-            if _valid_enroll_token(token) and (os.path.exists(result_path) or os.path.exists(result_file)):
+            has_legacy = False
+            if os.path.exists(result_file):
+                try:
+                    with open(result_file, 'r', encoding='utf-8') as f:
+                        legacy = json.load(f)
+                    has_legacy = (not token) or (str(legacy.get('token')) == str(token))
+                except Exception:
+                    has_legacy = True
+            if _valid_enroll_token(token) and (os.path.exists(result_path) or has_legacy):
                 return jsonify({
                     'status': 'success',
                     'enrollment_active': False,
@@ -1271,12 +2074,24 @@ def api_check_enrollment_status():
             except Exception:
                 pass
         if len(sessions) > 1:
-            return jsonify({
-                'status': 'error',
-                'enrollment_active': False,
-                'message': 'Multiple enrollments are pending. Complete one registration at a time.'
-            }), 409
-        pending = sessions[0] if sessions else None
+            # Hardware polls without token. Pick the latest valid ENTRY fingerprint
+            # session and clear stale duplicates so enrollment mode still activates.
+            sessions_sorted = sorted(sessions, key=lambda x: float(x.get('timestamp') or 0), reverse=True)
+            pending = None
+            for cand in sessions_sorted:
+                if (cand.get('gate_type') or 'ENTRY').upper() == 'ENTRY':
+                    pending = cand
+                    break
+            if pending is None:
+                pending = sessions_sorted[0]
+            for cand in sessions_sorted:
+                if str(cand.get('token')) != str(pending.get('token')):
+                    try:
+                        _clear_enroll_pending('fingerprint', cand.get('token'), enroll_file)
+                    except Exception:
+                        pass
+        else:
+            pending = sessions[0] if sessions else None
 
     if not pending:
         return jsonify({
@@ -1317,11 +2132,29 @@ def api_check_enrollment_status():
 
 
 @app.route('/api/hardware/get_enrollment_result', methods=['GET'])
+@rate_limit('api')
 def api_get_enrollment_result():
     """Frontend retrieves enrollment result after completion"""
     token = request.args.get('enrollment_token')
     result_file = _runtime_db_file('enrollment_result.json')
-    result = _read_enroll_result('fingerprint', token, result_file)
+    result = _read_enroll_result('fingerprint', token, result_file, consume=True)
+    if not result:
+        # Fallback: some browsers/clients lose the token query; return the latest
+        # unclaimed result so the UI can update when hardware enrollment succeeded.
+        try:
+            if os.path.exists(result_file):
+                with open(result_file, 'r', encoding='utf-8') as f:
+                    legacy = json.load(f)
+                # Only return recent results to avoid stale cross-session leakage.
+                if (time.time() - float(legacy.get('timestamp') or 0)) <= ENROLL_SESSION_TIMEOUT:
+                    # consume legacy file
+                    try:
+                        os.remove(result_file)
+                    except Exception:
+                        pass
+                    result = legacy
+        except Exception:
+            result = None
     if not result:
         return jsonify({
             'status': 'pending',
@@ -1392,6 +2225,7 @@ def _write_face_result(data, token=None):
         json.dump(data, f)
 
 @app.route('/api/face/enroll_request', methods=['POST'])
+@rate_limit('api')
 def api_face_enroll_request():
     data = request.get_json(silent=True) or request.form
     email = (data.get('email') or '').strip().lower()
@@ -1414,7 +2248,7 @@ def api_face_enroll_request():
     else:
         user_id = user['id']
     token = _request_enroll_token()
-    session = _write_enroll_pending('face', token, {
+    enroll_session = _write_enroll_pending('face', token, {
         'user_id': user_id,
         'email': email,
         'gate_type': 'ENTRY',
@@ -1430,6 +2264,7 @@ def api_face_enroll_request():
     })
 
 @app.route('/api/hardware/face_enrollment_status', methods=['GET'])
+@rate_limit('api')
 def api_face_enrollment_status():
     gate_type = (request.args.get('gate_type') or '').upper()
     if gate_type and gate_type != 'ENTRY':
@@ -1473,6 +2308,7 @@ def api_face_enrollment_status():
     })
 
 @app.route('/api/face/enroll_complete', methods=['POST'])
+@rate_limit('api')
 def api_face_enroll_complete():
     # ESP32-CAM (entry gate) submits captured face image(s) for enrollment.
     data = request.get_json(silent=True) or {}
@@ -1528,6 +2364,7 @@ def api_face_enroll_complete():
     return jsonify({'status': 'error', 'success': False, 'message': result.get('message', 'Face enrollment failed')}), 400
 
 @app.route('/api/face/enroll_result', methods=['GET'])
+@rate_limit('api')
 def api_face_enroll_result():
     token = request.args.get('enrollment_token')
     result = _read_enroll_result('face', token, FACE_RESULT_FILE)
@@ -1546,6 +2383,8 @@ def api_face_enroll_result():
 
 
 @app.route('/api/face/enroll_cancel', methods=['POST'])
+@require_roles('station_operator','admin')
+@rate_limit('api')
 def api_face_enroll_cancel():
     data = request.get_json(silent=True) or request.form
     token = data.get('enrollment_token') or request.args.get('enrollment_token')
@@ -1558,7 +2397,9 @@ def api_face_enroll_cancel():
     _clear_enroll_result('face', token, FACE_RESULT_FILE)
     try:
         pf = _runtime_db_file('face_enroll_preview.json')
-        if os.path.exists(pf):
+        if db._pg_enabled():
+            db._write_json_file(pf, {})
+        elif os.path.exists(pf):
             os.remove(pf)
     except Exception:
         pass
@@ -1567,14 +2408,14 @@ def api_face_enroll_cancel():
 
 
 @app.route('/api/face/enroll_preview', methods=['GET'])
-def api_face_enroll_preview():
+@rate_limit('api')
+def api_face_enroll_preview_get():
     """UI polls this during face enrollment to show live camera preview/validation."""
     f = os.path.join(os.path.dirname(__file__), '..', 'database', 'face_enroll_preview.json')
-    if not os.path.exists(f):
-        return jsonify({'status': 'none'})
     try:
-        with open(f, 'r') as fh:
-            data = json.load(fh)
+        data = db._read_json_file(f)
+        if not isinstance(data, dict) or not data:
+            return jsonify({'status': 'none'})
         if time.time() - float(data.get('timestamp', 0)) > 20:
             return jsonify({'status': 'none'})
         return jsonify({'status': 'ok', **data})
@@ -1583,6 +2424,7 @@ def api_face_enroll_preview():
 
 
 @app.route('/api/face/enroll_preview', methods=['POST'])
+@rate_limit('api')
 def api_face_enroll_preview_post():
     """ESP32-CAM posts a preview frame + validation result during enrollment."""
     data = request.get_json(silent=True) or {}
@@ -1603,9 +2445,7 @@ def api_face_enroll_preview_post():
         'device_id': data.get('device_id')
     }
     f = os.path.join(os.path.dirname(__file__), '..', 'database', 'face_enroll_preview.json')
-    os.makedirs(os.path.dirname(f), exist_ok=True)
-    with open(f, 'w') as fh:
-        json.dump(payload, fh)
+    db._write_json_file(f, payload)
     return jsonify({'status': 'success', 'ok': bool(ok), 'message': msg})
 
 def _is_face_camera_device(d):
@@ -1626,10 +2466,17 @@ DEFAULT_FACE_CAM_ID = 'ESP32CAM-ENTRY-01'
 
 def _manual_face_camera_config():
     manual_file = os.path.join(os.path.dirname(__file__), '..', 'database', 'face_camera_config.json')
-    if os.path.exists(manual_file):
-        try:
+    m = None
+    try:
+        if db._pg_enabled():
+            m = db._read_json_file(manual_file)
+        elif os.path.exists(manual_file):
             with open(manual_file, 'r', encoding='utf-8') as f:
                 m = json.load(f)
+    except Exception:
+        m = None
+    if isinstance(m, dict):
+        try:
             ip = (m.get('ip_address') or '').strip()
             if ip:
                 return {
@@ -1689,6 +2536,7 @@ def _get_entry_face_camera():
 
 
 @app.route('/api/face/camera_config', methods=['GET'])
+@rate_limit('api')
 def api_face_camera_config():
     """Returns entry camera stream/capture URLs for live registration UI."""
     device_id = request.args.get('device_id')
@@ -1728,6 +2576,7 @@ def api_face_camera_config():
 
 
 @app.route('/api/face/live_frame', methods=['GET'])
+@rate_limit('api')
 def api_face_live_frame():
     """Server-side proxy: fetch one frame from ESP32-CAM capture endpoint (same-origin for browser)."""
     capture_url = (request.args.get('capture_url') or '').strip()
@@ -1772,6 +2621,7 @@ def api_face_live_frame():
 
 
 @app.route('/api/face/analyze_frame', methods=['POST'])
+@rate_limit('api')
 def api_face_analyze_frame():
     """Real face detection + quality check for live browser preview (returns bbox)."""
     data = request.get_json(silent=True) or {}
@@ -1807,6 +2657,7 @@ def api_face_analyze_frame():
 
 
 @app.route('/api/face/enroll_capture', methods=['POST'])
+@rate_limit('api')
 def api_face_enroll_capture():
     """Browser sends auto-captured high-quality frame after stable real-face detection."""
     data = request.get_json(silent=True) or {}
@@ -1884,7 +2735,13 @@ def api_face_enroll_capture():
 
 
 @app.route('/api/face/status/<user_id>', methods=['GET'])
+@rate_limit('api')
 def api_face_status(user_id):
+    role = current_role()
+    if role == 'passenger' and str(session.get('user_id')) != str(user_id):
+        return jsonify({'status': 'error', 'message': 'Forbidden'}), 403
+    if role not in ('passenger','admin','station_operator'):
+        return jsonify({'status': 'error', 'message': 'Forbidden'}), 403
     face = db.get_face_by_user(user_id)
     return jsonify({'status': 'success', 'enrolled': bool(face), 'face': {
         'user_id': face.get('user_id'),
@@ -1897,6 +2754,7 @@ def api_face_status(user_id):
 
 
 @app.route('/api/face/status_by_email', methods=['POST'])
+@rate_limit('api')
 def api_face_status_by_email():
     data = request.get_json(silent=True) or request.form
     email = (data.get('email') or '').strip().lower()
@@ -1999,6 +2857,7 @@ def _pop_gate_open_command(gate_type, station_id=None, device_id=None):
 
 
 @app.route('/api/face/verify', methods=['POST'])
+@rate_limit('api')
 def api_face_verify():
     # ESP32-CAM verifies a face (entry or exit gate). Server-side recognition.
     data = request.get_json(silent=True) or {}
@@ -2080,6 +2939,8 @@ def api_face_verify():
     return jsonify(resp)
 
 @app.route('/api/fingerprint/enroll', methods=['POST'])
+
+@rate_limit('api')
 def api_enroll_fingerprint():
     data = request.get_json(silent=True) or request.form
     user_id = data.get('user_id')
@@ -2097,6 +2958,8 @@ def api_enroll_fingerprint():
 
 
 @app.route('/api/fingerprint/verify', methods=['POST'])
+
+@rate_limit('api')
 def api_verify_fingerprint():
     """Enhanced fingerprint verification with proper access/denied responses"""
     data = request.get_json(silent=True) or request.form
@@ -2210,6 +3073,8 @@ def api_verify_fingerprint():
 
 
 @app.route('/api/fingerprint/verify_auto', methods=['POST'])
+
+@rate_limit('api')
 def api_verify_fingerprint_auto():
     """Automatic exit verification - requires fingerprint ID for user-specific exit"""
     data = request.get_json(silent=True) or request.form
@@ -2336,7 +3201,33 @@ def api_verify_fingerprint_auto():
     }), 400
 
 
+@app.route('/api/gate/offline-sync', methods=['POST'])
+@rate_limit('api')
+def api_gate_offline_sync():
+    """Accept offline transactions/enrollments from gate devices (idempotent)."""
+    data = request.get_json(silent=True) or {}
+    device_id = data.get('device_id') or request.form.get('device_id') or 'unknown'
+    records = data.get('transactions') or data.get('records') or []
+    enrollments = data.get('enrollments') or []
+    if isinstance(records, dict):
+        records = [records]
+    if isinstance(enrollments, dict):
+        enrollments = [enrollments]
+    if not isinstance(records, list):
+        return jsonify({'status': 'error', 'message': 'transactions must be a list'}), 400
+    if not isinstance(enrollments, list):
+        return jsonify({'status': 'error', 'message': 'enrollments must be a list'}), 400
+
+    result = db.record_offline_transactions(records, device_id=device_id)
+    enroll_result = db.record_offline_enrollments(enrollments, device_id=device_id)
+    if result.get('added') or enroll_result.get('added'):
+        db.add_log('INFO', f"OFFLINE SYNC: device={device_id} tx_added={result.get('added')} tx_dup={result.get('duplicates')} enroll_added={enroll_result.get('added')} enroll_dup={enroll_result.get('duplicates')}")
+    return jsonify({'status': 'success', 'device_id': device_id, 'transactions': result, 'enrollments': enroll_result, **result})
+
+
 @app.route('/api/fingerprint/match', methods=['POST'])
+
+@rate_limit('api')
 def api_match_fingerprint():
     """
     Server-side 1-to-N fingerprint match.
@@ -2366,13 +3257,7 @@ def api_match_fingerprint():
             'message': 'No fingerprint template supplied'
         }), 400
 
-    try:
-        scanned = db.decrypt_fingerprint_template(template_data) if isinstance(template_data, dict) else db.decode_fingerprint_template(template_data)
-    except Exception:
-        return jsonify({
-            'success': False, 'status': 'denied', 'gate_open': False,
-            'message': 'Invalid fingerprint template payload'
-        }), 400
+    scanned = db.decode_fingerprint_template(template_data)
     if not scanned:
         return jsonify({
             'success': False, 'status': 'denied', 'gate_open': False,
@@ -2415,6 +3300,16 @@ def api_match_fingerprint():
     # it is logged explicitly rather than slipping through as an ordinary exit.
     db.add_log('INFO', f'Server-side fingerprint match - user_id={user["id"]} user_name={user["name"]} '
                        f'fingerprint_id={best["fingerprint_id"]} score={best["score"]} device_id={device_id}')
+
+    # Smart exit-gate handling: if this user is known on server but not registered
+    # on this exit sensor, queue a background sync request (no immediate enrollment).
+    try:
+        if device_id and str(device_id).lower() not in ('unknown', ''):
+            fp_id = best.get('fingerprint_id') or user.get('fingerprint_id')
+            if fp_id:
+                db.create_fingerprint_sync_request(user['id'], fp_id, device_id)
+    except Exception as _sync_err:
+        db.add_log('WARN', f'Could not queue exit-gate fingerprint sync: device={device_id} user={user.get("id")} err={_sync_err}')
 
     if not db.get_active_travel(user['id']):
         # Journey just completed but the gate did not open - allow a repeat scan
@@ -2475,6 +3370,7 @@ def api_match_fingerprint():
 
 
 @app.route('/api/fingerprint/templates', methods=['GET'])
+@rate_limit('api')
 def api_fingerprint_templates():
     """
     Which users the server can currently recognise by fingerprint.
@@ -2486,15 +3382,14 @@ def api_fingerprint_templates():
     fingerprints = db._read_json_file(db.FINGERPRINTS_DB_PATH)
     entries = []
     for fp in fingerprints:
-        raw = db.decrypt_fingerprint_template(fp.get('template_data'))
-        owner_id = db._resolve_fp_user_id(fp)
-        user = db.get_user_by_id(owner_id) or {}
+        raw = db.decode_fingerprint_template(fp.get('template_data'))
+        user = db.get_user_by_id(fp.get('user_id')) or {}
         entries.append({
-            'subject_id': fp.get('subject_id') or fp.get('pseudonymous_id'),
+            'user_id': fp.get('user_id'),
             'user_name': user.get('name', 'Unknown'),
             'fingerprint_id': fp.get('fingerprint_id'),
             'template_saved': bool(raw),
-            'template_encrypted': isinstance(fp.get('template_data'), dict) and bool(fp.get('template_data', {}).get('enc')),
+            'template_bytes': len(raw) if raw else 0,
             'enrolled_at': fp.get('enrolled_at')
         })
 
@@ -2508,6 +3403,8 @@ def api_fingerprint_templates():
 
 
 @app.route('/api/auto_registered', methods=['GET'])
+@require_roles('admin','station_operator')
+@rate_limit('api')
 def api_get_auto_registered():
     """Get latest auto-registered fingerprint for frontend display"""
     import json
@@ -2529,25 +3426,40 @@ def api_get_auto_registered():
 
 
 @app.route('/api/stations', methods=['GET'])
+@rate_limit('api')
 def api_stations():
-    stations = [{'id': s['id'], 'name': s['name'], 'code': s['code']} for s in db.get_all_stations()]
-    sim = db.get_simulation_config()
+    role = current_role()
+    if role not in ('admin', 'station_operator', 'passenger'):
+        return jsonify({'status': 'error', 'message': 'Forbidden: login required'}), 403
+    stations = [{'id': s['id'], 'name': s['name'], 'code': s.get('code')} for s in (db.get_all_stations() or [])]
+    sim = db.get_simulation_config() or {}
     return jsonify({
         'status': 'success',
         'stations': stations,
-        'entry_station_id': sim['entry_station_id'] if sim else 1,
-        'exit_station_id': sim['exit_station_id'] if sim else 3
+        'entry_station_id': sim.get('entry_station_id', 1),
+        'exit_station_id': sim.get('exit_station_id', 3)
     })
 
 
 @app.route('/api/sim/config', methods=['GET', 'POST'])
+@rate_limit('api')
 def api_sim_config():
+    role = current_role()
     if request.method == 'POST':
+        if role != 'admin':
+            return jsonify({'status': 'error', 'message': 'Forbidden: admin role required'}), 403
         data = request.get_json(silent=True) or request.form
-        entry_id = int(data.get('entry_station_id', 1))
-        exit_id = int(data.get('exit_station_id', 3))
+        entry_id = _safe_int(data.get('entry_station_id'), default=None, min_value=1, max_value=999999)
+        exit_id = _safe_int(data.get('exit_station_id'), default=None, min_value=1, max_value=999999)
+        stations = db.get_all_stations() or []
+        valid_ids = {int(s.get('id')) for s in stations if s.get('id') is not None}
+        if entry_id not in valid_ids or exit_id not in valid_ids:
+            return jsonify({'status': 'error', 'message': 'Invalid station selection'}), 400
         db.set_simulation_config(entry_id, exit_id)
-    sim = db.get_simulation_config()
+    else:
+        if role not in ('admin', 'station_operator', 'passenger'):
+            return jsonify({'status': 'error', 'message': 'Forbidden: login required'}), 403
+    sim = db.get_simulation_config() or {'entry_station_id': 1, 'exit_station_id': 3, 'simulation_mode': 1}
     e = db.get_station_by_id(sim['entry_station_id'])
     x = db.get_station_by_id(sim['exit_station_id'])
     fare = db.get_fare(sim['entry_station_id'], sim['exit_station_id'])
@@ -2557,24 +3469,62 @@ def api_sim_config():
         'exit_station_id': sim['exit_station_id'],
         'entry_station': e['name'] if e else '',
         'exit_station': x['name'] if x else '',
-        'simulation_mode': bool(sim['simulation_mode']),
+        'simulation_mode': bool(sim.get('simulation_mode', True)),
         'fare_between': fare
     })
 
 
 @app.route('/api/fare', methods=['GET'])
+@rate_limit('api')
 def api_fare():
-    from_id = int(request.args.get('from', 1))
-    to_id = int(request.args.get('to', 3))
+    role = current_role()
+    if role not in ('admin', 'station_operator', 'passenger'):
+        return jsonify({'status': 'error', 'message': 'Forbidden: login required'}), 403
+    from_id = _safe_int(request.args.get('from'), default=1, min_value=1, max_value=999999)
+    to_id = _safe_int(request.args.get('to'), default=3, min_value=1, max_value=999999)
     f = db.get_station_by_id(from_id)
     t = db.get_station_by_id(to_id)
-    fare = db.get_fare(from_id, to_id)
+
+    # Distance/zone-based fare (published slab table)
+    if hasattr(db, 'get_fare_details'):
+        details = db.get_fare_details(from_id, to_id)
+    else:
+        details = {'fare': db.get_fare(from_id, to_id), 'distance_km': None, 'zone_from': None, 'zone_to': None, 'fare_source': 'fare_matrix'}
+
+    # Optional concession preview (student/senior) for logged-in passenger
+    user_id = request.args.get('user_id', type=int)
+    if not user_id and role == 'passenger':
+        user_id = session.get('user_id')
+    concession_preview = None
+    if user_id:
+        try:
+            import services as _svc
+            concession_preview = _svc.calculate_fare_with_concession(int(user_id), from_id, to_id)
+        except Exception:
+            concession_preview = None
+
     return jsonify({
         'status': 'success',
         'from_id': from_id, 'to_id': to_id,
-        'from_name': f['name'] if f else '',
-        'to_name': t['name'] if t else '',
-        'fare': fare
+        'from_name': f['name'] if f else details.get('from_name', ''),
+        'to_name': t['name'] if t else details.get('to_name', ''),
+        'fare': details.get('fare'),
+        'distance_km': details.get('distance_km'),
+        'zone_from': details.get('zone_from'),
+        'zone_to': details.get('zone_to'),
+        'fare_source': details.get('fare_source'),
+        'published_fare_table': {
+            'name': 'Second Class Ordinary Single Journey (Distance/Zone Slab)',
+            'slabs': [
+                {'zone': 'Z1', 'distance_km': '1-10',  'fare': 10},
+                {'zone': 'Z2', 'distance_km': '11-20', 'fare': 15},
+                {'zone': 'Z3', 'distance_km': '21-30', 'fare': 20},
+                {'zone': 'Z4', 'distance_km': '31-40', 'fare': 25},
+                {'zone': 'Z5', 'distance_km': '41-50', 'fare': 30},
+                {'zone': 'Z6', 'distance_km': '51-60', 'fare': 35},
+            ]
+        },
+        'concession': concession_preview,
     })
 
 
@@ -2582,7 +3532,13 @@ def api_fare():
 # REST API - GENERIC
 # ==========================================================================
 @app.route('/api/user/<int:user_id>', methods=['GET'])
+@rate_limit('api')
 def api_get_user(user_id):
+    role = current_role()
+    if role == 'passenger' and str(session.get('user_id')) != str(user_id):
+        return jsonify({'status': 'error', 'message': 'Forbidden'}), 403
+    if role not in ('passenger', 'admin', 'station_operator'):
+        return jsonify({'status': 'error', 'message': 'Forbidden: login required'}), 403
     user = db.get_user_by_id(user_id)
     if not user:
         return jsonify({'status': 'error', 'message': 'User not found'}), 404
@@ -2600,7 +3556,13 @@ def api_get_user(user_id):
 
 
 @app.route('/api/wallet/<int:user_id>', methods=['GET'])
+@rate_limit('api')
 def api_get_wallet(user_id):
+    role = current_role()
+    if role == 'passenger' and str(session.get('user_id')) != str(user_id):
+        return jsonify({'status': 'error', 'message': 'Forbidden'}), 403
+    if role not in ('passenger', 'admin'):
+        return jsonify({'status': 'error', 'message': 'Forbidden'}), 403
     wallet = db.get_wallet(user_id)
     if not wallet:
         return jsonify({'status': 'error', 'message': 'Wallet not found'}), 404
@@ -2611,6 +3573,8 @@ def api_get_wallet(user_id):
 
 
 @app.route('/api/entry', methods=['POST'])
+@require_roles('station_operator', 'admin')
+@rate_limit('api')
 def api_entry_manual():
     data = request.get_json(silent=True) or request.form
     user_id = data.get('user_id')
@@ -2628,6 +3592,7 @@ def api_entry_manual():
 
 
 @app.route('/api/hardware/ping', methods=['GET', 'POST'])
+@rate_limit('api')
 def api_hardware_ping():
     data = request.get_json(silent=True) or request.form or {}
     device_id = data.get('device_id', 'ESP32-GATE-01')
@@ -2673,6 +3638,7 @@ def api_hardware_ping():
 
 
 @app.route('/api/hardware/gate_command', methods=['GET'])
+@rate_limit('api')
 def api_hardware_gate_command():
     """ESP8266 gate controller polls this for server-authorized open/deny actions."""
     device_id = request.args.get('device_id')
@@ -2692,6 +3658,7 @@ def api_hardware_gate_command():
     return jsonify({'status': 'success', 'gate_command': cmd, 'server_time': datetime.now().strftime('%Y-%m-%d %H:%M:%S')})
 
 @app.route('/api/hardware/config', methods=['GET'])
+@rate_limit('api')
 def api_hardware_config():
     """Get current gate configuration - reflects operator changes immediately"""
     device_id = request.args.get('device_id', 'ESP32-GATE-01')
@@ -2739,6 +3706,7 @@ def api_hardware_config():
 
 
 @app.route('/api/hardware/status', methods=['GET'])
+@rate_limit('api')
 def api_hardware_status():
     online = app.config.get('ESP32_ONLINE', False)
     last_ping = app.config.get('ESP32_LAST_PING', 'Never')
@@ -2746,6 +3714,8 @@ def api_hardware_status():
 
 
 @app.route('/api/user/recent-denial', methods=['GET'])
+@require_roles('passenger')
+@rate_limit('api')
 def api_recent_denial():
     """Pending access-denial notice for the logged-in user (dashboard popup).
 
@@ -2769,6 +3739,8 @@ def api_recent_denial():
 
 
 @app.route('/api/user/clear-denial', methods=['POST'])
+@require_roles('passenger')
+@rate_limit('api')
 def api_clear_denial():
     """Dismiss the popup so it is not shown again until the next denial."""
     if 'user_id' not in session:
@@ -2778,6 +3750,8 @@ def api_clear_denial():
 
 
 @app.route('/api/user/blocked-events', methods=['GET'])
+@require_roles('passenger')
+@rate_limit('api')
 def api_user_blocked_events():
     """Recent BLOCKED gate events for the logged-in user.
 
@@ -2827,6 +3801,8 @@ def _in_period(dt, period, now):
 
 
 @app.route('/api/user/transactions')
+@require_roles('passenger')
+@rate_limit('api')
 def api_user_transactions():
     """Filtered transaction history for dashboard analysis/export."""
     if 'user_id' not in session:
@@ -2855,6 +3831,8 @@ def api_user_transactions():
 
 
 @app.route('/api/user/transactions/export')
+@require_roles('passenger')
+@rate_limit('api')
 def api_user_transactions_export():
     """Export filtered transaction history as CSV."""
     if 'user_id' not in session:
@@ -3387,9 +4365,8 @@ def api_face_camera_ip_set():
         return jsonify({'status':'error','message':'ip_address required'}), 400
     try:
         manual_file = os.path.join(os.path.dirname(__file__), '..', 'database', 'face_camera_config.json')
-        os.makedirs(os.path.dirname(manual_file), exist_ok=True)
-        with open(manual_file,'w',encoding='utf-8') as f:
-            json.dump({'ip_address':ip,'stream_url':f'http://{ip}/stream','capture_url':f'http://{ip}/capture','updated_at':time.time()}, f)
+        payload = {'ip_address': ip, 'stream_url': f'http://{ip}/stream', 'capture_url': f'http://{ip}/capture', 'updated_at': time.time()}
+        db._write_json_file(manual_file, payload)
     except Exception:
         pass
     try:

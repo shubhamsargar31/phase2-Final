@@ -19,3 +19,6 @@ opencv-contrib-python-headless>=4.8.0
 
 # Biometric template encryption
 cryptography>=42.0.0
+
+# PostgreSQL backend (single common database)
+psycopg2-binary>=2.9.9

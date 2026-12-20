@@ -8,6 +8,8 @@
 #include <ESP8266HTTPClient.h>
 #include <WiFiClient.h>
 #include <ArduinoJson.h>
+#include <FS.h>
+#include <LittleFS.h>
 #include <SoftwareSerial.h>
 #include <Adafruit_Fingerprint.h>
 #include <Servo.h>
@@ -15,7 +17,7 @@
 // ====================== CONFIGURATION ======================
 const char* WIFI_SSID     = "Samsung A22";  // तुमचा WiFi name update करा
 const char* WIFI_PASS     = "987654321";   // तुमचा WiFi password update करा
-const char* SERVER_URL    = "http://10.11.61.37:5000";  // तुमचा laptop WiFi IP
+const char* SERVER_URL    = "http://10.215.192.37:5000";  // तुमचा laptop WiFi IP
 const int   GATE_OPEN_MS  = 5000;
 const String DEVICE_ID    = "ESP8266-ENTRY-01";
 const String GATE_TYPE    = "ENTRY";  // ENTRY gate
@@ -225,8 +227,84 @@ String readTemplateFromSensor(int modelId, bool loadStoredModel)
   return base64Encode(buf, total);
 }
 
+
+// ================= OFFLINE-FIRST SUPPORT =================
+const char* OFFLINE_TX_FILE = "/offline_tx.json";
+const char* OFFLINE_AUTH_FILE = "/offline_auth.json";
+unsigned long lastOfflineSync = 0;
+const unsigned long OFFLINE_SYNC_INTERVAL = 15000;
+
+String makeClientTxId(const String& prefix) {
+  return prefix + "-" + String(DEVICE_ID) + "-" + String(millis()) + "-" + String(ESP.getChipId(), HEX);
+}
+void initOfflineStorage() {
+  if (!LittleFS.begin()) { LittleFS.format(); LittleFS.begin(); }
+}
+String readTextFile(const char* path) { File f = LittleFS.open(path, "r"); if (!f) return ""; String s=f.readString(); f.close(); return s; }
+bool writeTextFile(const char* path, const String& content) { File f = LittleFS.open(path, "w"); if (!f) return false; f.print(content); f.close(); return true; }
+void cacheOfflineAuth(int fingerprintId, const String& userName, const String& userId, bool allowExit, bool allowEntry) {
+  DynamicJsonDocument doc(2048); String existing=readTextFile(OFFLINE_AUTH_FILE); if (existing.length()>0) deserializeJson(doc, existing);
+  JsonObject root=doc.as<JsonObject>(); String key=String(fingerprintId);
+  JsonObject item = root[key].isNull()?root.createNestedObject(key):root[key].as<JsonObject>();
+  item["fingerprint_id"]=fingerprintId; item["user_name"]=userName; item["user_id"]=userId; item["allow_exit"]=allowExit; item["allow_entry"]=allowEntry;
+  String out; serializeJson(doc,out); writeTextFile(OFFLINE_AUTH_FILE,out);
+}
+bool getOfflineAuth(int fingerprintId, bool forExit, String& userName, String& userId) {
+  DynamicJsonDocument doc(2048); String existing=readTextFile(OFFLINE_AUTH_FILE); if (existing.length()==0) return false; if (deserializeJson(doc, existing)) return false;
+  JsonObject item = doc[String(fingerprintId)].as<JsonObject>(); if (item.isNull()) return false;
+  userName = String((const char*)(item["user_name"] | "")); userId = String((const char*)(item["user_id"] | ""));
+  if (forExit) return item["allow_exit"] | false; return item["allow_entry"] | true; // known local user can enter offline
+}
+void queueOfflineTx(const String& action, int fingerprintId, const String& userName, const String& userId, const String& result, float amount=0.0, float balanceAfter=-1) {
+  DynamicJsonDocument doc(4096); String existing=readTextFile(OFFLINE_TX_FILE); if (existing.length()>0) deserializeJson(doc, existing);
+  JsonArray arr = doc.is<JsonArray>() ? doc.as<JsonArray>() : doc.to<JsonArray>();
+  JsonObject tx = arr.createNestedObject();
+  tx["client_tx_id"]=makeClientTxId(action); tx["device_id"]=DEVICE_ID; tx["gate_id"]=DEVICE_ID; tx["gate_type"]="ENTRY"; tx["action"]=action;
+  tx["fingerprint_id"]=fingerprintId; tx["user_name"]=userName; tx["user_id"]=userId; tx["station_name"]=currentStationName; tx["station_id"]=currentStationId;
+  tx["timestamp"]=String(millis()); tx["result"]=result; tx["amount"]=amount; if(balanceAfter>=0) tx["balance_after"]=balanceAfter; tx["offline"]=true;
+  while (arr.size()>60) arr.remove(0); String out; serializeJson(doc,out); writeTextFile(OFFLINE_TX_FILE,out);
+}
+void syncOfflineQueue() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  // Sync transactions
+  String existing=readTextFile(OFFLINE_TX_FILE);
+  if (existing.length() > 0) {
+    DynamicJsonDocument doc(4096);
+    if (!deserializeJson(doc, existing)) {
+      JsonArray arr=doc.as<JsonArray>();
+      if (!arr.isNull() && arr.size() > 0) {
+        WiFiClient client; HTTPClient http; String url=String(SERVER_URL)+"/api/gate/offline-sync"; http.begin(client,url); http.addHeader("Content-Type","application/json"); http.setTimeout(10000);
+        DynamicJsonDocument req(4096); req["device_id"]=DEVICE_ID; JsonArray txs=req.createNestedArray("transactions"); for (JsonObject t: arr) txs.add(t);
+        String payload; serializeJson(req,payload); int code=http.POST(payload); String resp=http.getString(); http.end();
+        if (code==200) { DynamicJsonDocument rdoc(1024); if (!deserializeJson(rdoc,resp) && String((const char*)(rdoc["status"]|""))=="success") { writeTextFile(OFFLINE_TX_FILE,"[]"); Serial.println("Offline tx queue synced"); } }
+      }
+    }
+  }
+
+  // Sync offline enrollments
+  String eexisting=readTextFile("/offline_enroll.json");
+  if (eexisting.length() > 0) {
+    DynamicJsonDocument edoc(4096);
+    if (!deserializeJson(edoc, eexisting)) {
+      JsonArray earr=edoc.as<JsonArray>();
+      if (!earr.isNull() && earr.size() > 0) {
+        WiFiClient client; HTTPClient http; String url=String(SERVER_URL)+"/api/gate/offline-sync"; http.begin(client,url); http.addHeader("Content-Type","application/json"); http.setTimeout(10000);
+        DynamicJsonDocument req(4096); req["device_id"]=DEVICE_ID; JsonArray ens=req.createNestedArray("enrollments"); for (JsonObject e: earr) ens.add(e);
+        String payload; serializeJson(req,payload); int code=http.POST(payload); String resp=http.getString(); http.end();
+        if (code==200) { DynamicJsonDocument rdoc(1024); if (!deserializeJson(rdoc,resp) && String((const char*)(rdoc["status"]|""))=="success") { writeTextFile("/offline_enroll.json","[]"); Serial.println("Offline enrollment queue synced"); } }
+      }
+    }
+  }
+}
+bool offlineEntryAllowedLocal(int fingerprintId, String& userName, String& userId) {
+  if (getOfflineAuth(fingerprintId, false, userName, userId)) return true;
+  userName="Offline User"; userId=""; return true; // local sensor match means registered user
+}
+// ================= END OFFLINE-FIRST SUPPORT =================
 void setup()
 {
+  initOfflineStorage();
   Serial.begin(115200);
   delay(1000);
 
@@ -577,7 +655,9 @@ void checkEnrollmentRequest()
 {
   if (WiFi.status() != WL_CONNECTED)
   {
-    Serial.println("WiFi not connected - skipping enrollment check");
+    // OFFLINE MODE: server polling unavailable, but local onboarding is still allowed.
+    // (Use serial/manual enrollment trigger on device.)
+    Serial.println("WiFi/server offline - skipping server enrollment poll (offline onboarding still allowed)");
     return;
   }
 
@@ -851,22 +931,27 @@ void verifyWithBackend(int fingerprintId)
   // Check WiFi connection
   if (WiFi.status() != WL_CONNECTED)
   {
-    Serial.println("WiFi not connected - attempting to reconnect...");
+    Serial.println("WiFi not connected - attempting quick reconnect...");
     WiFi.disconnect();
-    delay(1000);
+    delay(500);
     WiFi.reconnect();
-    delay(3000);
-    
-    if (WiFi.status() != WL_CONNECTED)
-    {
-      Serial.println("WiFi reconnection failed - denying access");
-      Serial.println("Please check WiFi connection");
+    delay(1500);
+  }
+
+  // OFFLINE-FIRST: allow local registered fingerprint when server is unavailable.
+  if (WiFi.status() != WL_CONNECTED)
+  {
+    String userName, userId;
+    bool allowed = offlineEntryAllowedLocal(fingerprintId, userName, userId);
+    if (allowed) {
+      Serial.println("OFFLINE MODE: local fingerprint recognised - allowing entry and queueing sync");
+      queueOfflineTx("ENTRY", fingerprintId, userName, userId, "OFFLINE_ALLOWED", 0.0, -1);
+      accessGranted();
+    } else {
+      queueOfflineTx("ENTRY", fingerprintId, userName, userId, "OFFLINE_DENIED", 0.0, -1);
       accessDenied();
-      return;
     }
-    Serial.println("WiFi reconnected successfully");
-    Serial.print("IP Address: ");
-    Serial.println(WiFi.localIP());
+    return;
   }
 
   HTTPClient http;
@@ -1330,21 +1415,36 @@ void sendEnrollmentToBackend(int fingerprintId)
   
   if (WiFi.status() != WL_CONNECTED)
   {
-    Serial.println("WiFi not connected - cannot send to backend");
-    Serial.println("Attempting to reconnect...");
+    Serial.println("WiFi not connected - attempting reconnect...");
     WiFi.disconnect();
-    delay(1000);
+    delay(500);
     WiFi.reconnect();
-    delay(3000);
-    
-    if (WiFi.status() != WL_CONNECTED)
-    {
-      Serial.println("WiFi reconnection failed - enrollment data not sent");
-      Serial.println("==================================");
-      return;
-    }
-    
-    Serial.println("WiFi reconnected successfully");
+    delay(1500);
+  }
+
+  if (WiFi.status() != WL_CONNECTED)
+  {
+    // OFFLINE ONBOARDING: keep local sensor enrollment and sync to server later.
+    Serial.println("Server offline - queueing enrollment for sync");
+    DynamicJsonDocument doc(1024);
+    String existing = readTextFile("/offline_enroll.json");
+    if (existing.length() > 0) deserializeJson(doc, existing);
+    JsonArray arr = doc.is<JsonArray>() ? doc.as<JsonArray>() : doc.to<JsonArray>();
+    JsonObject e = arr.createNestedObject();
+    e["client_enroll_id"] = makeClientTxId("ENROLL");
+    e["fingerprint_id"] = fingerprintId;
+    e["device_id"] = DEVICE_ID;
+    e["gate_id"] = DEVICE_ID;
+    e["station_name"] = currentStationName;
+    e["station_id"] = currentStationId;
+    e["timestamp"] = String(millis());
+    e["offline"] = true;
+    while (arr.size() > 40) arr.remove(0);
+    String out; serializeJson(doc, out);
+    writeTextFile("/offline_enroll.json", out);
+    Serial.println("Offline enrollment queued");
+    Serial.println("==================================");
+    return;
   }
 
   HTTPClient http;

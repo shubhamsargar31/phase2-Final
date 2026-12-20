@@ -54,17 +54,29 @@
             {% endif %}
         {% endwith %}
 
-        <!-- Stats cards -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+        <!-- Operator profile / attributes -->
+        <div class="mb-6 bg-white rounded-3xl p-5 shadow-sm border border-slate-100">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h3 class="font-bold text-slate-800">Operator Profile</h3>
+                    <p class="text-sm text-slate-500 mt-1">Your account attributes (assigned by admin / signup details).</p>
+                </div>
+                <span class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">{{ (operator_record.status or 'APPROVED')|upper }}</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3 mt-4 text-sm">
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><p class="text-xs text-slate-500">Name</p><p class="font-semibold text-slate-800">{{ operator_record.name or operator_name }}</p></div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><p class="text-xs text-slate-500">Username</p><p class="font-semibold text-slate-800">{{ operator_record.username or '-' }}</p></div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><p class="text-xs text-slate-500">Assigned Station</p><p class="font-semibold text-slate-800">{{ operator_record.station_name or '-' }}</p></div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><p class="text-xs text-slate-500">Employee / Phone</p><p class="font-semibold text-slate-800">{{ operator_record.employee_id or '-' }} {% if operator_record.phone %}({{ operator_record.phone }}){% endif %}</p></div>
+            </div>
+        </div>
+
+        <!-- Stats cards (fare/money hidden for station operator; visible in Admin portal) -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
             <div class="bg-gradient-to-br from-blue-500 to-blue-700 rounded-2xl p-5 text-white shadow-lg">
                 <p class="text-xs uppercase tracking-wider opacity-80 font-semibold">Total Users</p>
                 <p class="text-4xl font-extrabold mt-1">{{ stats.total_users }}</p>
                 <p class="text-xs opacity-70 mt-2">Registered passengers</p>
-            </div>
-            <div class="bg-gradient-to-br from-emerald-500 to-emerald-700 rounded-2xl p-5 text-white shadow-lg">
-                <p class="text-xs uppercase tracking-wider opacity-80 font-semibold">Collection</p>
-                <p class="text-4xl font-extrabold mt-1">Rs.{{ "%.0f"|format(stats.total_collection) }}</p>
-                <p class="text-xs opacity-70 mt-2">Total fare debit</p>
             </div>
             <div class="bg-gradient-to-br from-amber-500 to-orange-600 rounded-2xl p-5 text-white shadow-lg">
                 <p class="text-xs uppercase tracking-wider opacity-80 font-semibold">Today Trips</p>
@@ -88,73 +100,31 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <!-- Station Emulator Control -->
+            <!-- Gate configuration moved to Admin Portal -->
             <div class="lg:col-span-2 bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
-                <div class="flex items-center gap-3 mb-5">
+                <div class="flex items-center gap-3 mb-3">
                     <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center text-white">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                     </div>
                     <div>
-                        <h3 class="font-extrabold text-slate-800 text-xl">Station Emulator</h3>
-                        <p class="text-sm text-slate-500">Configure which station the exit gate currently represents</p>
+                        <h3 class="font-extrabold text-slate-800 text-xl">Gate Configuration</h3>
+                        <p class="text-sm text-slate-500">Managed by Admin</p>
                     </div>
                 </div>
-                <form method="POST" class="space-y-6">
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                        <div>
-                            <label class="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2">
-                                <span class="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-extrabold">IN</span>
-                                Entry Gate Station
-                            </label>
-                            <select name="entry_station_id" class="w-full px-4 py-3 rounded-xl border-2 border-blue-200 bg-blue-50 focus:border-blue-500 outline-none font-semibold text-slate-800">
-                                {% for s in stations %}
-                                    <option value="{{ s.id }}" {% if sim and s.id == sim.entry_station_id %}selected{% endif %}>{{ s.name }}</option>
-                                {% endfor %}
-                            </select>
-                            <p class="text-xs text-slate-500 mt-1">
-                                Current: <strong class="text-blue-700">{{ entry_station.name if entry_station else '-' }}</strong>
-                            </p>
+                <div class="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">
+                    <p class="font-semibold text-slate-800 mb-1">Gate location/configuration is controlled from the Admin Portal.</p>
+                    <p>Station operators can monitor journeys, anomalies, and concessions here. Fare collection and money transaction details are visible only to Admin.</p>
+                    <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="p-3 rounded-xl bg-white border border-slate-200">
+                            <p class="text-xs uppercase tracking-wide text-slate-500 font-semibold">Current Entry Gate</p>
+                            <p class="font-bold text-blue-700 mt-1">{{ entry_station.name if entry_station else '-' }}</p>
                         </div>
-                        <div>
-                            <label class="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2">
-                                <span class="w-7 h-7 rounded-lg bg-red-100 text-red-700 flex items-center justify-center text-xs font-extrabold">OUT</span>
-                                Exit Gate Station
-                            </label>
-                            <select name="exit_station_id" id="exit-select" class="w-full px-4 py-3 rounded-xl border-2 border-red-200 bg-red-50 focus:border-red-500 outline-none font-semibold text-slate-800">
-                                {% for s in stations %}
-                                    <option value="{{ s.id }}" {% if sim and s.id == sim.exit_station_id %}selected{% endif %}>{{ s.name }}</option>
-                                {% endfor %}
-                            </select>
-                            <p class="text-xs text-slate-500 mt-1">
-                                Current: <strong class="text-red-700">{{ exit_station.name if exit_station else '-' }}</strong>
-                            </p>
+                        <div class="p-3 rounded-xl bg-white border border-slate-200">
+                            <p class="text-xs uppercase tracking-wide text-slate-500 font-semibold">Current Exit Gate</p>
+                            <p class="font-bold text-red-700 mt-1">{{ exit_station.name if exit_station else '-' }}</p>
                         </div>
                     </div>
-
-                    <div class="rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 p-5">
-                        <p class="text-sm text-amber-800">
-                            <span class="font-extrabold text-base block mb-1">💡 Fare Preview (for current config)</span>
-                            <span class="text-slate-600">{{ entry_station.name if entry_station else '-' }} → {{ exit_station.name if exit_station else '-' }}:</span>
-                            <span class="ml-2 font-extrabold text-2xl text-amber-700">Rs.{{ "%.0f"|format(fare_preview) }}</span>
-                        </p>
-                    </div>
-
-                    <div class="flex gap-3 items-center">
-                        <button type="submit"
-                            class="px-6 py-3.5 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold shadow-lg shadow-emerald-500/30 transition flex-1">
-                            &#9989; Apply Station Config
-                        </button>
-                        <!-- No nested <form> here: a form inside a form is invalid
-                             HTML and browsers silently drop the outer one, which is
-                             what stopped "Apply Station Config" from submitting.
-                             formaction/formmethod target a different route from the
-                             same form instead. -->
-                        <button type="submit" formaction="{{ url_for('emergency_gate') }}" formmethod="POST"
-                            class="px-5 py-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold shadow-lg shadow-red-500/30 transition">
-                            &#128680; Emergency Gate Open
-                        </button>
-                    </div>
-                </form>
+                </div>
             </div>
 
             <!-- Devices / Live Status -->
@@ -256,6 +226,214 @@
             {% endif %}
         </div>
 
+
+        <!-- Travel Time Anomaly Handling (Operator) -->
+        <div id="anomalies" class="mt-6 bg-white rounded-3xl p-6 shadow-sm border-2 border-amber-200">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div>
+                    <h3 class="font-extrabold text-slate-800 text-lg flex items-center gap-2">
+                        <svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        Travel Time Anomaly Cases (Assigned to You)
+                    </h3>
+                    <p class="text-sm text-slate-500 mt-1">Passengers blocked after exceeding 1 hour travel time. Operator can collect penalty/proof and allow a one-time exit, or reject.</p>
+                </div>
+                <span class="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-700">{{ anomaly_rows|length }} case(s)</span>
+            </div>
+
+            {% if anomaly_rows %}
+            <div class="space-y-4">
+                {% for r in anomaly_rows %}
+                <div class="border border-slate-200 rounded-2xl p-4 bg-slate-50/50">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <p class="font-bold text-slate-800">{{ r.user_name }} <span class="text-xs font-normal text-slate-500">(ID: {{ r.user_id }})</span></p>
+                            <p class="text-xs text-slate-500">{{ r.user_email }} {% if r.user_mobile %}| {{ r.user_mobile }}{% endif %}</p>
+                            <p class="text-xs text-slate-600 mt-1"><span class="font-semibold">Station:</span> {{ r.station or '-' }} | <span class="font-semibold">Time:</span> {{ r.time }}</p>
+                            <p class="text-xs text-slate-700 mt-1">{{ r.message }}</p>
+                            {% if r.active_travel %}
+                            <p class="text-xs text-amber-700 mt-1 font-semibold">Passenger currently stuck (IN_PROGRESS) from {{ r.active_travel.from_station }} since {{ r.active_travel.entry_time }}.</p>
+                            {% else %}
+                            <p class="text-xs text-slate-500 mt-1">No active IN_PROGRESS travel right now (may already be resolved).</p>
+                            {% endif %}
+                        </div>
+                        <div class="text-right">
+                            {% set st = (r.status or 'OPEN')|upper %}
+                            <span class="px-2 py-1 rounded-full text-[10px] font-bold {% if st == 'APPROVED_EXIT' %}bg-emerald-100 text-emerald-700{% elif st == 'REJECTED' %}bg-red-100 text-red-700{% elif st == 'RESOLVED' %}bg-blue-100 text-blue-700{% else %}bg-amber-100 text-amber-700{% endif %}">{{ st }}</span>
+                            {% if r.override_status %}<div class="text-[10px] text-slate-500 mt-1">Override: {{ r.override_status }}</div>{% endif %}
+                        </div>
+                    </div>
+
+                    <div class="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
+                        <div class="text-xs text-slate-600 space-y-1">
+                            <div><span class="text-slate-400">Operator action:</span> {{ r.operator_action or '-' }}</div>
+                            <div><span class="text-slate-400">Penalty:</span> {% if r.penalty_amount %}Rs. {{ r.penalty_amount }}{% else %}-{% endif %}</div>
+                            <div><span class="text-slate-400">Note:</span> {{ r.operator_note or '-' }}</div>
+                            <div>
+                                <span class="text-slate-400">Penalty bill:</span>
+                                {% if r.penalty_bill_file %}
+                                    <a class="text-blue-600 hover:underline" target="_blank" href="{{ url_for('operator_anomaly_penalty', report_id=r.id) }}">View uploaded bill</a>
+                                {% else %}-{% endif %}
+                            </div>
+                        </div>
+
+                        <form method="POST" action="{{ url_for('operator_anomaly_resolve', report_id=r.id) }}" enctype="multipart/form-data" class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Penalty Amount (Rs.)</label>
+                                    <input name="penalty_amount" type="number" min="0" step="0.01" value="{{ r.penalty_amount or '' }}" class="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg" placeholder="Optional">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Penalty Bill Proof (Upload)</label>
+                                    <input name="penalty_bill" type="file" accept=".jpg,.jpeg,.png,.pdf" class="w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-2 file:rounded file:border-0 file:bg-amber-100 file:text-amber-700">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Operator Note</label>
+                                <input name="operator_note" value="{{ r.operator_note or '' }}" class="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg" placeholder="Reason / penalty details / approval note">
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <button name="action" value="allow_exit" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Allow Exit (One-time)</button>
+                                <button name="action" value="reject" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold">Reject</button>
+                                <button name="action" value="save" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold">Save Note/Bill</button>
+                            </div>
+                            <p class="text-[10px] text-slate-500">"Allow Exit" gives a one-time override for the current stuck journey only. Fare is still charged normally at exit.</p>
+                        </form>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-sm text-slate-400 text-center py-4">No travel-time anomaly cases.</p>
+            {% endif %}
+        </div>
+
+        <!-- Concession Management -->
+        <div id="concessions" class="mt-6 bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div>
+                    <h3 class="font-extrabold text-slate-800 text-lg flex items-center gap-2">
+                        <svg class="w-5 h-5 text-violet-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        Concession Management
+                    </h3>
+                    <p class="text-sm text-slate-500 mt-1">Review student and senior citizen concession applications. Only approved, non-expired concessions receive fare discounts.</p>
+                </div>
+                <div class="text-xs text-slate-500">
+                    <span class="px-2 py-1 rounded bg-blue-50 text-blue-700 font-semibold">Student: 50%</span>
+                    <span class="px-2 py-1 rounded bg-amber-50 text-amber-700 font-semibold ml-1">Senior: 40%</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <!-- Student Concessions -->
+                <div class="rounded-2xl border border-blue-200 overflow-hidden">
+                    <div class="px-4 py-3 bg-blue-50 border-b border-blue-200 flex items-center justify-between">
+                        <h4 class="font-bold text-blue-900">Student Concessions</h4>
+                        <span class="text-xs font-semibold text-blue-700">{{ student_concessions|length }} application(s)</span>
+                    </div>
+                    <div class="p-4 space-y-4 max-h-[520px] overflow-y-auto">
+                        {% for c in student_concessions %}
+                        <div class="border border-slate-200 rounded-xl p-4 bg-white">
+                            <div class="flex items-start justify-between gap-2 mb-2">
+                                <div>
+                                    <p class="font-bold text-slate-800">{{ c.full_name }} <span class="text-xs font-normal text-slate-500">({{ c.user_name }})</span></p>
+                                    <p class="text-xs text-slate-500">User ID: {{ c.user_id }} | {{ c.user_email }} | {{ c.user_mobile }}</p>
+                                </div>
+                                {% set st = (c.status or '')|upper %}
+                                <span class="px-2 py-1 rounded-full text-[10px] font-bold {% if st=='APPROVED' %}bg-emerald-100 text-emerald-700{% elif st=='PENDING' %}bg-amber-100 text-amber-700{% elif st=='REJECTED' %}bg-red-100 text-red-700{% elif st=='EXPIRED' %}bg-slate-200 text-slate-700{% else %}bg-slate-100 text-slate-600{% endif %}">{{ st }}</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-slate-600 mb-2">
+                                <div><span class="text-slate-400">DOB/Age:</span> {{ c.dob }} ({{ c.age }})</div>
+                                <div><span class="text-slate-400">Discount:</span> {{ c.discount_percent }}%</div>
+                                <div><span class="text-slate-400">College/School:</span> {{ c.college_name }}</div>
+                                <div><span class="text-slate-400">Student ID:</span> {{ c.student_id_number }}</div>
+                                <div><span class="text-slate-400">Course:</span> {{ c.course }}</div>
+                                <div><span class="text-slate-400">Academic Year:</span> {{ c.academic_year }}</div>
+                                <div><span class="text-slate-400">Validity:</span> {{ c.valid_from or '-' }} to {{ c.valid_until or '-' }}</div>
+                                <div><span class="text-slate-400">Applied:</span> {{ c.applied_at }}</div>
+                            </div>
+                            <div class="flex flex-wrap gap-2 mb-3 text-xs">
+                                {% if c.student_id_card_file %}
+                                <a class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700" target="_blank" href="{{ url_for('concession_document', concession_id=c.id, doc_type='student_id_card') }}">View Student ID</a>
+                                {% endif %}
+                                {% if c.bonafide_file %}
+                                <a class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700" target="_blank" href="{{ url_for('concession_document', concession_id=c.id, doc_type='bonafide') }}">View Bonafide</a>
+                                {% endif %}
+                            </div>
+                            <form method="POST" action="{{ url_for('operator_concession_action', concession_id=c.id, action='approve') }}" class="space-y-2">
+                                <input name="remarks" placeholder="Remarks (optional)" class="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg" />
+                                <div class="flex flex-wrap gap-2">
+                                    {% if st == 'PENDING' %}
+                                    <button formaction="{{ url_for('operator_concession_action', concession_id=c.id, action='approve') }}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Approve</button>
+                                    <button formaction="{{ url_for('operator_concession_action', concession_id=c.id, action='reject') }}" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold">Reject</button>
+                                    {% endif %}
+                                    {% if st in ['APPROVED','EXPIRED'] %}
+                                    <button formaction="{{ url_for('operator_concession_action', concession_id=c.id, action='renew') }}" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Renew</button>
+                                    {% endif %}
+                                    {% if st in ['APPROVED','PENDING'] %}
+                                    <button formaction="{{ url_for('operator_concession_action', concession_id=c.id, action='revoke') }}" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold">Revoke</button>
+                                    {% endif %}
+                                </div>
+                            </form>
+                        </div>
+                        {% else %}
+                        <p class="text-sm text-slate-400 text-center py-6">No student concession applications.</p>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <!-- Senior Citizen Concessions -->
+                <div class="rounded-2xl border border-amber-200 overflow-hidden">
+                    <div class="px-4 py-3 bg-amber-50 border-b border-amber-200 flex items-center justify-between">
+                        <h4 class="font-bold text-amber-900">Senior Citizen Concessions</h4>
+                        <span class="text-xs font-semibold text-amber-700">{{ senior_concessions|length }} application(s)</span>
+                    </div>
+                    <div class="p-4 space-y-4 max-h-[520px] overflow-y-auto">
+                        {% for c in senior_concessions %}
+                        <div class="border border-slate-200 rounded-xl p-4 bg-white">
+                            <div class="flex items-start justify-between gap-2 mb-2">
+                                <div>
+                                    <p class="font-bold text-slate-800">{{ c.full_name }} <span class="text-xs font-normal text-slate-500">({{ c.user_name }})</span></p>
+                                    <p class="text-xs text-slate-500">User ID: {{ c.user_id }} | {{ c.user_email }} | {{ c.user_mobile }}</p>
+                                </div>
+                                {% set st = (c.status or '')|upper %}
+                                <span class="px-2 py-1 rounded-full text-[10px] font-bold {% if st=='APPROVED' %}bg-emerald-100 text-emerald-700{% elif st=='PENDING' %}bg-amber-100 text-amber-700{% elif st=='REJECTED' %}bg-red-100 text-red-700{% elif st=='EXPIRED' %}bg-slate-200 text-slate-700{% else %}bg-slate-100 text-slate-600{% endif %}">{{ st }}</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-slate-600 mb-2">
+                                <div><span class="text-slate-400">DOB/Age:</span> {{ c.dob }} ({{ c.age }})</div>
+                                <div><span class="text-slate-400">Gender:</span> {{ c.gender|title }}</div>
+                                <div><span class="text-slate-400">Discount:</span> {{ c.discount_percent }}%</div>
+                                <div><span class="text-slate-400">Govt ID:</span> {{ c.govt_id_type }} - {{ c.govt_id_number }}</div>
+                                <div><span class="text-slate-400">Validity:</span> {{ c.valid_from or '-' }} to {{ c.valid_until or '-' }}</div>
+                                <div><span class="text-slate-400">Applied:</span> {{ c.applied_at }}</div>
+                            </div>
+                            <div class="flex flex-wrap gap-2 mb-3 text-xs">
+                                {% if c.age_proof_file %}
+                                <a class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700" target="_blank" href="{{ url_for('concession_document', concession_id=c.id, doc_type='age_proof') }}">View Age Proof</a>
+                                {% endif %}
+                            </div>
+                            <form method="POST" action="{{ url_for('operator_concession_action', concession_id=c.id, action='approve') }}" class="space-y-2">
+                                <input name="remarks" placeholder="Remarks (optional)" class="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg" />
+                                <div class="flex flex-wrap gap-2">
+                                    {% if st == 'PENDING' %}
+                                    <button formaction="{{ url_for('operator_concession_action', concession_id=c.id, action='approve') }}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Approve</button>
+                                    <button formaction="{{ url_for('operator_concession_action', concession_id=c.id, action='reject') }}" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold">Reject</button>
+                                    {% endif %}
+                                    {% if st in ['APPROVED','EXPIRED'] %}
+                                    <button formaction="{{ url_for('operator_concession_action', concession_id=c.id, action='renew') }}" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Renew</button>
+                                    {% endif %}
+                                    {% if st in ['APPROVED','PENDING'] %}
+                                    <button formaction="{{ url_for('operator_concession_action', concession_id=c.id, action='revoke') }}" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold">Revoke</button>
+                                    {% endif %}
+                                </div>
+                            </form>
+                        </div>
+                        {% else %}
+                        <p class="text-sm text-slate-400 text-center py-6">No senior citizen concession applications.</p>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
         <!-- Recent trips -->
         <div class="mt-6 bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
             <h3 class="font-extrabold text-slate-800 text-lg mb-4 flex items-center gap-2">
@@ -271,7 +449,6 @@
                             <th class="py-3 px-3">To</th>
                             <th class="py-3 px-3">Entry</th>
                             <th class="py-3 px-3">Exit</th>
-                            <th class="py-3 px-3">Fare</th>
                             <th class="py-3 px-3">Status</th>
                         </tr>
                     </thead>
@@ -283,9 +460,6 @@
                                 <td class="py-3 px-3">{{ t.to_station or '—' }}</td>
                                 <td class="py-3 px-3 text-xs font-mono text-slate-600">{{ t.entry_time }}</td>
                                 <td class="py-3 px-3 text-xs font-mono text-slate-600">{{ t.exit_time or '—' }}</td>
-                                <td class="py-3 px-3 font-bold {% if t.fare %}text-emerald-700{% else %}text-slate-400{% endif %}">
-                                    {% if t.fare %}Rs.{{ "%.0f"|format(t.fare) }}{% else %}—{% endif %}
-                                </td>
                                 <td class="py-3 px-3">
                                     {% if t.status == 'COMPLETED' %}
                                         <span class="px-2 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">COMPLETED</span>
@@ -297,7 +471,7 @@
                                 </td>
                             </tr>
                         {% else %}
-                            <tr><td colspan="7" class="py-6 text-center text-slate-400 text-sm">No journeys yet. Entry first via ESP32 fingerprint.</td></tr>
+                            <tr><td colspan="6" class="py-6 text-center text-slate-400 text-sm">No journeys yet. Entry first via ESP32 fingerprint.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>

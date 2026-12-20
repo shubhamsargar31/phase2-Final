@@ -229,6 +229,12 @@
                 </svg>
                 <span class="text-xs font-semibold text-teal-200">{{ t.operator_login }}</span>
             </a>
+            <a href="{{ url_for('admin_login') }}" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/30 hover:bg-indigo-500/20 transition group">
+                <svg class="w-4 h-4 text-indigo-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                </svg>
+                <span class="text-xs font-semibold text-indigo-200">{{ t.admin }}</span>
+            </a>
         </div>
 
         <div class="w-full max-w-[440px] pop-in relative">
@@ -269,7 +275,7 @@
                     <div class="flash-card mb-5 p-3.5 rounded-2xl text-xs flex items-start gap-3 border bg-amber-500/10 text-amber-200 border-amber-500/20">
                         <span class="text-lg leading-none">⚠️</span>
                         <div>
-                            <div class="font-semibold mb-0.5">Email Service Not Configured</div>
+                            <div class="font-semibold mb-0.5">{{ t.email_service_title }}</div>
                             <div class="opacity-80">The OTP service will show a demo OTP on screen if email is not configured.</div>
                         </div>
                     </div>
@@ -284,7 +290,7 @@
 
                         <form id="emailForm" class="space-y-4.5">
                             <div class="space-y-1">
-                                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 ml-1">Email</label>
+                                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 ml-1">{{ t.email }}</label>
                                 <div class="relative input-wrap">
                                     <span class="absolute left-4 top-1/2 -translate-y-1/2 text-sky-400">
                                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -329,7 +335,7 @@
 
                         <form id="otpForm" class="space-y-4.5">
                             <div class="space-y-2">
-                                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 ml-1">One-Time Password</label>
+                                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 ml-1">{{ t.one_time_password }}</label>
                                 <div id="otpBoxes" class="flex gap-2 sm:gap-3 justify-center">
                                     {% for i in range(6) %}
                                     <input type="text"
@@ -346,7 +352,7 @@
 
                             <div class="flex items-center justify-between text-xs pt-1">
                                 <button type="button" id="resendBtn" class="text-sky-400 hover:text-sky-300 font-semibold disabled:opacity-40 disabled:cursor-not-allowed" disabled>
-                                    <span id="resendLabel">Resend OTP</span>
+                                    <span id="resendLabel">{{ t.resend_otp }}</span>
                                 </button>
                                 <div class="flex items-center gap-2 text-slate-400 select-none">
                                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -378,7 +384,7 @@
                     <!-- divider -->
                     <div class="my-6 flex items-center gap-3">
                         <div class="flex-1 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent"></div>
-                        <span class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">New Passenger</span>
+                        <span class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">{{ t.new_passenger }}</span>
                         <div class="flex-1 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent"></div>
                     </div>
 
@@ -467,16 +473,16 @@
         function startResendTimer() {
             resendSeconds = RESEND_COOLDOWN;
             resendBtn.disabled = true;
-            resendLabel.textContent = 'Resend OTP in ' + resendSeconds + 's';
+            resendLabel.textContent = '{{ t.resend_otp }} (' + resendSeconds + 's)';
             clearInterval(resendTimer);
             resendTimer = setInterval(() => {
                 resendSeconds--;
                 if (resendSeconds <= 0) {
                     clearInterval(resendTimer);
                     resendBtn.disabled = false;
-                    resendLabel.textContent = 'Resend OTP';
+                    resendLabel.textContent = '{{ t.resend_otp }}';
                 } else {
-                    resendLabel.textContent = 'Resend OTP in ' + resendSeconds + 's';
+                    resendLabel.textContent = '{{ t.resend_otp }} (' + resendSeconds + 's)';
                 }
             }, 1000);
         }
@@ -531,11 +537,11 @@
             e.preventDefault();
             const email = emailInput.value.trim();
             if (!email) {
-                showStatus('Please enter your email address.', 'error');
+                showStatus('{{ t.otp_enter_email }}', 'error');
                 return;
             }
             if (!EMAIL_RE.test(email.trim()) || email.trim().length > 254) {
-                showStatus('Please enter a valid email address (e.g. name@example.com).', 'error');
+                showStatus('{{ t.email_invalid }}', 'error');
                 return;
             }
             hideStatus();
@@ -555,11 +561,11 @@
                     goToStep('otp');
                     showStatus(data.message, data.demo_otp ? 'info' : 'success');
                 } else {
-                    showStatus(data.message || 'Failed to send OTP.', 'error');
+                    showStatus(data.message || '{{ t.otp_send_failed }}', 'error');
                 }
             } catch (err) {
                 setBtnLoading(sendOtpBtn, false);
-                showStatus('Network error. Please try again.', 'error');
+                showStatus('{{ t.otp_network_error }}', 'error');
             }
         });
 
@@ -580,11 +586,11 @@
                     startResendTimer();
                     showStatus(data.message, data.demo_otp ? 'info' : 'success');
                 } else {
-                    showStatus(data.message || 'Failed to resend OTP.', 'error');
+                    showStatus(data.message || '{{ t.otp_send_failed }}', 'error');
                 }
             } catch (err) {
                 setBtnLoading(sendOtpBtn, false);
-                showStatus('Network error. Please try again.', 'error');
+                showStatus('{{ t.otp_network_error }}', 'error');
             }
         });
 
@@ -592,7 +598,7 @@
             e.preventDefault();
             const otp = getOtpFromBoxes();
             if (otp.length !== 6) {
-                showStatus('Please enter all 6 digits of the OTP.', 'error');
+                showStatus('{{ t.otp_invalid_ajax }}', 'error');
                 return;
             }
             hideStatus();
@@ -627,7 +633,7 @@
                 }
             } catch (err) {
                 setBtnLoading(verifyBtn, false);
-                showStatus('Network error. Please try again.', 'error');
+                showStatus('{{ t.otp_network_error }}', 'error');
             }
         });
 
@@ -647,17 +653,17 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                         </svg>
                     </div>
-                    <h3 class="text-xl font-bold text-slate-800 mb-2">Low Wallet Balance</h3>
-                    <p class="text-slate-500 mb-4">You are logged in, but your wallet balance is below the minimum required. Please recharge to continue.</p>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.low_wallet_balance }}</h3>
+                    <p class="text-slate-500 mb-4">{{ t.below_min_balance }}</p>
                     <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
-                        <p class="font-semibold">Current Balance: &#8377;${Number(balance).toFixed(2)}</p>
-                        <p>Minimum Required: &#8377;${Number(minBalance).toFixed(2)}</p>
+                        <p class="font-semibold">{{ t.current_balance_label }}: &#8377;${Number(balance).toFixed(2)}</p>
+                        <p>{{ t.minimum_required }}: &#8377;${Number(minBalance).toFixed(2)}</p>
                     </div>
                     <button id="recharge-now-btn" class="w-full py-3 mb-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white font-semibold transition">
-                        Recharge Now
+                        {{ t.recharge_now }}
                     </button>
                     <button onclick="document.getElementById('login-low-balance').remove()" class="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">
-                        Later
+                        {{ t.later }}
                     </button>
                 </div>
             `;

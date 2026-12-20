@@ -16,6 +16,8 @@ import base64
 import threading
 import secrets
 import hashlib
+import re
+import time
 from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
 try:
@@ -56,7 +58,24 @@ DEVICES_DB_PATH = os.path.join(DB_DIR, 'devices.json')
 SIM_CONFIG_DB_PATH = os.path.join(DB_DIR, 'simulation_config.json')
 DENIALS_DB_PATH = os.path.join(DB_DIR, 'denials.json')
 FRAUD_REPORTS_DB_PATH = os.path.join(DB_DIR, 'fraud_reports.json')
+OFFLINE_TRANSACTIONS_DB_PATH = os.path.join(DB_DIR, 'offline_transactions.json')
+OFFLINE_ENROLLMENTS_DB_PATH = os.path.join(DB_DIR, 'offline_enrollments.json')
 BIOMETRIC_KEY_PATH = os.path.join(DB_DIR, '.biometric_key')
+PENALTY_DOCS_DIR = os.path.join(DB_DIR, 'penalty_docs')
+
+CONCESSIONS_DB_PATH = os.path.join(DB_DIR, 'concessions.json')
+CONCESSION_DOCS_DIR = os.path.join(DB_DIR, 'concession_docs')
+
+# Concession policy (configurable)
+STUDENT_MIN_AGE = 5
+STUDENT_MAX_AGE = 25
+STUDENT_DISCOUNT_PERCENT = 50
+SENIOR_MALE_MIN_AGE = 60
+SENIOR_FEMALE_MIN_AGE = 58
+SENIOR_DISCOUNT_PERCENT = 40
+CONCESSION_VALIDITY_DAYS_STUDENT = 365
+CONCESSION_VALIDITY_DAYS_SENIOR = 365
+
 
 
 def _load_biometric_key():
@@ -182,6 +201,31 @@ def _resolve_fp_user_id(fp):
 # UTILITY FUNCTIONS - FILE OPERATIONS
 # ============================================================================
 
+# Optional PostgreSQL backend (single common DB). Enabled via config/env.
+_pg_store = None
+try:
+    import pg_store as _pg_store
+except Exception:
+    try:
+        from . import pg_store as _pg_store
+    except Exception:
+        try:
+            import backend.pg_store as _pg_store
+        except Exception:
+            _pg_store = None
+
+
+def _pg_enabled():
+    return bool(_pg_store and _pg_store.pg_enabled())
+
+
+def _storage_exists(path):
+    """Check whether a JSON collection exists (Postgres or file)."""
+    if _pg_enabled():
+        return _pg_store.collection_exists(path)
+    return os.path.exists(path)
+
+
 def _read_json_file(path):
     """
     Read JSON file and return data
@@ -192,6 +236,9 @@ def _read_json_file(path):
     Returns:
         dict/list: File contents or empty structure if file doesn't exist
     """
+    if _pg_enabled():
+        default = {} if str(path).endswith('.json') and 'config' in str(path) else []
+        return _pg_store.read_collection(path, default=default)
     if not os.path.exists(path):
         return {} if path.endswith('.json') and 'config' in path else []
     try:
@@ -209,6 +256,9 @@ def _write_json_file(path, data):
         path (str): Path to JSON file
         data (dict/list): Data to write
     """
+    if _pg_enabled():
+        _pg_store.write_collection(path, data)
+        return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
@@ -225,6 +275,27 @@ def init_db():
     and operator accounts if they don't exist.
     """
     os.makedirs(DB_DIR, exist_ok=True)
+    if _pg_enabled():
+        _pg_store.init_pg_schema()
+        print("PostgreSQL storage enabled (app_collections)")
+        # Auto-migrate existing local JSON/SQLite data into PostgreSQL once
+        # (only when PG is empty) so the app keeps working without manual steps.
+        try:
+            existing = set(_pg_store.list_collections())
+            json_files = [f for f in os.listdir(DB_DIR) if f.lower().endswith('.json')]
+            if not existing and json_files:
+                result = _pg_store.migrate_json_dir(DB_DIR, overwrite=False)
+                print(f"Auto-migrated JSON collections to PostgreSQL: {len(result.get('migrated', []))} migrated, {len(result.get('skipped', []))} skipped")
+            # Migrate legacy SQLite DB if present
+            sqlite_path = os.path.join(DB_DIR, 'abrfds.db')
+            if os.path.exists(sqlite_path):
+                has_sqlite_snapshot = any(name.startswith('sqlite__') for name in _pg_store.list_collections())
+                if not has_sqlite_snapshot:
+                    sq = _pg_store.migrate_sqlite_db(sqlite_path, overwrite=False)
+                    print(f"Auto-migrated SQLite to PostgreSQL: {len(sq.get('tables', []))} tables")
+        except Exception as e:
+            # Do not block app startup; migration can be run manually.
+            print(f"PostgreSQL auto-migration warning: {e}")
     
     # Initialize user-related databases
     _init_users_db()
@@ -245,22 +316,40 @@ def init_db():
     _init_simulation_config_db()
     _init_denials_db()
     _init_fraud_reports_db()
+    _init_concessions_db()
     
     print("Database initialized successfully")
 
 
 def _init_fraud_reports_db():
     """Initialize the illegal-exit / malfunction report database (operator view)"""
-    if not os.path.exists(FRAUD_REPORTS_DB_PATH):
+    if not _storage_exists(FRAUD_REPORTS_DB_PATH):
         _write_json_file(FRAUD_REPORTS_DB_PATH, [])
     else:
         if not isinstance(_read_json_file(FRAUD_REPORTS_DB_PATH), list):
             _write_json_file(FRAUD_REPORTS_DB_PATH, [])
+    os.makedirs(PENALTY_DOCS_DIR, exist_ok=True)
+
+def _init_offline_transactions_db():
+    """Initialize offline gate transaction sync store."""
+    if not _storage_exists(OFFLINE_TRANSACTIONS_DB_PATH):
+        _write_json_file(OFFLINE_TRANSACTIONS_DB_PATH, [])
+    else:
+        if not isinstance(_read_json_file(OFFLINE_TRANSACTIONS_DB_PATH), list):
+            _write_json_file(OFFLINE_TRANSACTIONS_DB_PATH, [])
+
+def _init_offline_enrollments_db():
+    """Initialize offline enrollment sync store."""
+    if not _storage_exists(OFFLINE_ENROLLMENTS_DB_PATH):
+        _write_json_file(OFFLINE_ENROLLMENTS_DB_PATH, [])
+    else:
+        if not isinstance(_read_json_file(OFFLINE_ENROLLMENTS_DB_PATH), list):
+            _write_json_file(OFFLINE_ENROLLMENTS_DB_PATH, [])
 
 
 def _init_denials_db():
     """Initialize access-denial notices database (drives dashboard popups)"""
-    if not os.path.exists(DENIALS_DB_PATH):
+    if not _storage_exists(DENIALS_DB_PATH):
         _write_json_file(DENIALS_DB_PATH, [])
     else:
         # Repair a truncated/empty file left by an interrupted write.
@@ -270,25 +359,25 @@ def _init_denials_db():
 
 def _init_users_db():
     """Initialize users database"""
-    if not os.path.exists(USERS_DB_PATH):
+    if not _storage_exists(USERS_DB_PATH):
         _write_json_file(USERS_DB_PATH, [])
 
 
 def _init_wallets_db():
     """Initialize wallets database"""
-    if not os.path.exists(WALLETS_DB_PATH):
+    if not _storage_exists(WALLETS_DB_PATH):
         _write_json_file(WALLETS_DB_PATH, [])
 
 
 def _init_fingerprints_db():
     """Initialize fingerprints database"""
-    if not os.path.exists(FINGERPRINTS_DB_PATH):
+    if not _storage_exists(FINGERPRINTS_DB_PATH):
         _write_json_file(FINGERPRINTS_DB_PATH, [])
 
 
 def _init_faces_db():
     """Initialize faces database"""
-    if not os.path.exists(FACES_DB_PATH):
+    if not _storage_exists(FACES_DB_PATH):
         _write_json_file(FACES_DB_PATH, [])
     else:
         if not isinstance(_read_json_file(FACES_DB_PATH), list):
@@ -297,115 +386,92 @@ def _init_faces_db():
 
 def _init_travels_db():
     """Initialize travels database"""
-    if not os.path.exists(TRAVELS_DB_PATH):
+    if not _storage_exists(TRAVELS_DB_PATH):
         _write_json_file(TRAVELS_DB_PATH, [])
 
 
 def _init_transactions_db():
     """Initialize transactions database"""
-    if not os.path.exists(TRANSACTIONS_DB_PATH):
+    if not _storage_exists(TRANSACTIONS_DB_PATH):
         _write_json_file(TRANSACTIONS_DB_PATH, [])
 
 
+# Published distance/zone fare table (Second Class Ordinary Single Journey)
+# Distance slab (km) -> Fare (Rs)
+FARE_SLABS = [
+    (10, 10),   # Zone Z1:  1-10 km
+    (20, 15),   # Zone Z2: 11-20 km
+    (30, 20),   # Zone Z3: 21-30 km
+    (40, 25),   # Zone Z4: 31-40 km
+    (50, 30),   # Zone Z5: 41-50 km
+    (60, 35),   # Zone Z6: 51-60 km
+]
+
+
+def _fare_for_distance_km(distance_km):
+    d = abs(float(distance_km or 0))
+    if d <= 0:
+        return 0
+    for max_km, fare in FARE_SLABS:
+        if d <= max_km:
+            return int(fare)
+    return int(FARE_SLABS[-1][1])
+
+
+def _station_distance_km(station):
+    if not isinstance(station, dict):
+        return None
+    v = station.get('distance_km')
+    if v is None:
+        return None
+    try:
+        return float(v)
+    except Exception:
+        return None
+
+
 def _init_stations_db():
-    """Initialize stations database with default railway stations"""
-    if not os.path.exists(STATIONS_DB_PATH):
+    """Initialize stations database with default railway stations (distance/zone based)."""
+    if not _storage_exists(STATIONS_DB_PATH):
         stations = [
-            {'id': 1, 'name': 'Kalyan', 'code': 'KAL'},
-            {'id': 2, 'name': 'Dombivli', 'code': 'DOM'},
-            {'id': 3, 'name': 'Thane', 'code': 'THA'},
-            {'id': 4, 'name': 'Mulund', 'code': 'MUL'},
-            {'id': 5, 'name': 'Ghatkopar', 'code': 'GHA'},
-            {'id': 6, 'name': 'Kurla', 'code': 'KUR'},
-            {'id': 7, 'name': 'Sion', 'code': 'SIO'},
-            {'id': 8, 'name': 'Dadar', 'code': 'DAD'},
-            {'id': 9, 'name': 'CSTM', 'code': 'CSTM'}
+            {'id': 1, 'name': 'Kalyan',    'code': 'KAL',  'distance_km': 0,  'zone': 1},
+            {'id': 2, 'name': 'Dombivli',  'code': 'DOM',  'distance_km': 7,  'zone': 1},
+            {'id': 3, 'name': 'Thane',     'code': 'THA',  'distance_km': 20, 'zone': 2},
+            {'id': 4, 'name': 'Mulund',    'code': 'MUL',  'distance_km': 25, 'zone': 3},
+            {'id': 5, 'name': 'Ghatkopar', 'code': 'GHA',  'distance_km': 32, 'zone': 4},
+            {'id': 6, 'name': 'Kurla',     'code': 'KUR',  'distance_km': 35, 'zone': 4},
+            {'id': 7, 'name': 'Sion',      'code': 'SIO',  'distance_km': 38, 'zone': 4},
+            {'id': 8, 'name': 'Dadar',     'code': 'DAD',  'distance_km': 43, 'zone': 5},
+            {'id': 9, 'name': 'CSTM',      'code': 'CSTM', 'distance_km': 53, 'zone': 6},
+            # legacy alias kept for backward compatibility with existing records
+            {'id': 10,'name': 'Kalyan',    'code': 'KAL',  'distance_km': 0,  'zone': 1, 'alias_of': 1},
         ]
         _write_json_file(STATIONS_DB_PATH, stations)
 
 def _init_fares_db():
-    """Initialize fare matrix database with default railway fares"""
-    if not os.path.exists(FARES_DB_PATH):
-        fares = [
-            {'from_station_id': 1, 'to_station_id': 2, 'fare': 10},
-            {'from_station_id': 1, 'to_station_id': 3, 'fare': 20},
-            {'from_station_id': 1, 'to_station_id': 4, 'fare': 25},
-            {'from_station_id': 1, 'to_station_id': 5, 'fare': 30},
-            {'from_station_id': 1, 'to_station_id': 6, 'fare': 35},
-            {'from_station_id': 1, 'to_station_id': 7, 'fare': 45},
-            {'from_station_id': 1, 'to_station_id': 8, 'fare': 50},
-            {'from_station_id': 1, 'to_station_id': 9, 'fare': 55},
-            {'from_station_id': 2, 'to_station_id': 1, 'fare': 10},
-            {'from_station_id': 2, 'to_station_id': 3, 'fare': 15},
-            {'from_station_id': 2, 'to_station_id': 4, 'fare': 20},
-            {'from_station_id': 2, 'to_station_id': 5, 'fare': 25},
-            {'from_station_id': 2, 'to_station_id': 6, 'fare': 30},
-            {'from_station_id': 2, 'to_station_id': 7, 'fare': 40},
-            {'from_station_id': 2, 'to_station_id': 8, 'fare': 45},
-            {'from_station_id': 2, 'to_station_id': 9, 'fare': 50},
-            {'from_station_id': 3, 'to_station_id': 1, 'fare': 20},
-            {'from_station_id': 3, 'to_station_id': 2, 'fare': 15},
-            {'from_station_id': 3, 'to_station_id': 4, 'fare': 10},
-            {'from_station_id': 3, 'to_station_id': 5, 'fare': 15},
-            {'from_station_id': 3, 'to_station_id': 6, 'fare': 20},
-            {'from_station_id': 3, 'to_station_id': 7, 'fare': 25},
-            {'from_station_id': 3, 'to_station_id': 8, 'fare': 30},
-            {'from_station_id': 3, 'to_station_id': 9, 'fare': 40},
-            {'from_station_id': 4, 'to_station_id': 1, 'fare': 25},
-            {'from_station_id': 4, 'to_station_id': 2, 'fare': 20},
-            {'from_station_id': 4, 'to_station_id': 3, 'fare': 10},
-            {'from_station_id': 4, 'to_station_id': 5, 'fare': 10},
-            {'from_station_id': 4, 'to_station_id': 6, 'fare': 15},
-            {'from_station_id': 4, 'to_station_id': 7, 'fare': 20},
-            {'from_station_id': 4, 'to_station_id': 8, 'fare': 25},
-            {'from_station_id': 4, 'to_station_id': 9, 'fare': 35},
-            {'from_station_id': 5, 'to_station_id': 1, 'fare': 30},
-            {'from_station_id': 5, 'to_station_id': 2, 'fare': 25},
-            {'from_station_id': 5, 'to_station_id': 3, 'fare': 15},
-            {'from_station_id': 5, 'to_station_id': 4, 'fare': 10},
-            {'from_station_id': 5, 'to_station_id': 6, 'fare': 10},
-            {'from_station_id': 5, 'to_station_id': 7, 'fare': 15},
-            {'from_station_id': 5, 'to_station_id': 8, 'fare': 20},
-            {'from_station_id': 5, 'to_station_id': 9, 'fare': 30},
-            {'from_station_id': 6, 'to_station_id': 1, 'fare': 35},
-            {'from_station_id': 6, 'to_station_id': 2, 'fare': 30},
-            {'from_station_id': 6, 'to_station_id': 3, 'fare': 20},
-            {'from_station_id': 6, 'to_station_id': 4, 'fare': 15},
-            {'from_station_id': 6, 'to_station_id': 5, 'fare': 10},
-            {'from_station_id': 6, 'to_station_id': 7, 'fare': 10},
-            {'from_station_id': 6, 'to_station_id': 8, 'fare': 15},
-            {'from_station_id': 6, 'to_station_id': 9, 'fare': 25},
-            {'from_station_id': 7, 'to_station_id': 1, 'fare': 45},
-            {'from_station_id': 7, 'to_station_id': 2, 'fare': 40},
-            {'from_station_id': 7, 'to_station_id': 3, 'fare': 25},
-            {'from_station_id': 7, 'to_station_id': 4, 'fare': 20},
-            {'from_station_id': 7, 'to_station_id': 5, 'fare': 15},
-            {'from_station_id': 7, 'to_station_id': 6, 'fare': 10},
-            {'from_station_id': 7, 'to_station_id': 8, 'fare': 10},
-            {'from_station_id': 7, 'to_station_id': 9, 'fare': 20},
-            {'from_station_id': 8, 'to_station_id': 1, 'fare': 50},
-            {'from_station_id': 8, 'to_station_id': 2, 'fare': 45},
-            {'from_station_id': 8, 'to_station_id': 3, 'fare': 30},
-            {'from_station_id': 8, 'to_station_id': 4, 'fare': 25},
-            {'from_station_id': 8, 'to_station_id': 5, 'fare': 20},
-            {'from_station_id': 8, 'to_station_id': 6, 'fare': 15},
-            {'from_station_id': 8, 'to_station_id': 7, 'fare': 10},
-            {'from_station_id': 8, 'to_station_id': 9, 'fare': 15},
-            {'from_station_id': 9, 'to_station_id': 1, 'fare': 55},
-            {'from_station_id': 9, 'to_station_id': 2, 'fare': 50},
-            {'from_station_id': 9, 'to_station_id': 3, 'fare': 40},
-            {'from_station_id': 9, 'to_station_id': 4, 'fare': 35},
-            {'from_station_id': 9, 'to_station_id': 5, 'fare': 30},
-            {'from_station_id': 9, 'to_station_id': 6, 'fare': 25},
-            {'from_station_id': 9, 'to_station_id': 7, 'fare': 20},
-            {'from_station_id': 9, 'to_station_id': 8, 'fare': 15}
-        ]
+    """Initialize fare matrix database (distance/zone-based, published slab table)."""
+    if not _storage_exists(FARES_DB_PATH):
+        stations = _read_json_file(STATIONS_DB_PATH) or []
+        fares = []
+        for a in stations:
+            for b in stations:
+                if a.get('id') == b.get('id'):
+                    continue
+                da = _station_distance_km(a)
+                dbb = _station_distance_km(b)
+                dist = abs(da - dbb) if da is not None and dbb is not None else 0
+                fares.append({
+                    'from_station_id': a.get('id'),
+                    'to_station_id': b.get('id'),
+                    'distance_km': dist,
+                    'fare': _fare_for_distance_km(dist),
+                })
         _write_json_file(FARES_DB_PATH, fares)
 
 
 def _init_operators_db():
     """Initialize operators database with default operator account"""
-    if not os.path.exists(OPERATORS_DB_PATH):
+    if not _storage_exists(OPERATORS_DB_PATH):
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         operators = [
             {
@@ -421,28 +487,38 @@ def _init_operators_db():
 
 def _init_devices_db():
     """Initialize devices database"""
-    if not os.path.exists(DEVICES_DB_PATH):
+    if not _storage_exists(DEVICES_DB_PATH):
         _write_json_file(DEVICES_DB_PATH, [])
 
 
 def _init_logs_db():
     """Initialize logs database"""
-    if not os.path.exists(LOGS_DB_PATH):
+    if not _storage_exists(LOGS_DB_PATH):
         _write_json_file(LOGS_DB_PATH, [])
 
 
 def _init_simulation_config_db():
     """Initialize simulation configuration database"""
-    if not os.path.exists(SIM_CONFIG_DB_PATH):
+    if not _storage_exists(SIM_CONFIG_DB_PATH):
         config = {
             'entry_station_id': 1,  # Kalyan
             'exit_station_id': 3,   # Thane
             'simulation_mode': 1
         }
         _write_json_file(SIM_CONFIG_DB_PATH, config)
+
+def _init_concessions_db():
+    """Initialize concessions database"""
+    if not _storage_exists(CONCESSIONS_DB_PATH):
+        _write_json_file(CONCESSIONS_DB_PATH, [])
+    else:
+        if not isinstance(_read_json_file(CONCESSIONS_DB_PATH), list):
+            _write_json_file(CONCESSIONS_DB_PATH, [])
+    os.makedirs(CONCESSION_DOCS_DIR, exist_ok=True)
+
     
     # Initialize operators.json
-    if not os.path.exists(OPERATORS_DB_PATH):
+    if not _storage_exists(OPERATORS_DB_PATH):
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         operators = [
             {
@@ -456,15 +532,15 @@ def _init_simulation_config_db():
         _write_json_file(OPERATORS_DB_PATH, operators)
     
     # Initialize logs.json
-    if not os.path.exists(LOGS_DB_PATH):
+    if not _storage_exists(LOGS_DB_PATH):
         _write_json_file(LOGS_DB_PATH, [])
     
     # Initialize devices.json
-    if not os.path.exists(DEVICES_DB_PATH):
+    if not _storage_exists(DEVICES_DB_PATH):
         _write_json_file(DEVICES_DB_PATH, [])
     
     # Initialize simulation_config.json
-    if not os.path.exists(SIM_CONFIG_DB_PATH):
+    if not _storage_exists(SIM_CONFIG_DB_PATH):
         sim_config = {
             'id': 1,
             'entry_station_id': 1,
@@ -967,7 +1043,7 @@ def update_wallet_balance(user_id, new_balance):
     return False
 
 
-def add_transaction(user_id, amount, trans_type, description):
+def add_transaction(user_id, amount, trans_type, description, meta=None):
     """
     Add a transaction record
     
@@ -976,6 +1052,7 @@ def add_transaction(user_id, amount, trans_type, description):
         amount (float): Transaction amount
         trans_type (str): Transaction type ('CREDIT' or 'DEBIT')
         description (str): Transaction description
+        meta (dict): optional extra fields (fare breakdown, concession, etc.)
     """
     transactions = _read_json_file(TRANSACTIONS_DB_PATH)
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -988,6 +1065,13 @@ def add_transaction(user_id, amount, trans_type, description):
         'description': description,
         'time': now
     }
+    if meta and isinstance(meta, dict):
+        # store fare/concession breakdown without breaking existing readers
+        for k in ('original_fare', 'discount_percent', 'discount_amount', 'final_fare',
+                  'concession_applied', 'concession_category', 'concession_id',
+                  'from_station', 'to_station'):
+            if k in meta:
+                transaction[k] = meta[k]
     
     transactions.append(transaction)
     _write_json_file(TRANSACTIONS_DB_PATH, transactions)
@@ -1044,8 +1128,8 @@ def enroll_fingerprint(user_id, fingerprint_id, template_data=None):
         # Reject cross-user reuse from both stores (fingerprints.json is the
         # authoritative source; users.json can carry older direct links).
         for fp in fingerprints:
-            owner = _resolve_fp_user_id(fp)
-            if owner and str(fp.get('fingerprint_id')) == fp_id and str(owner) != str(user_id):
+            if fp.get('user_id') and str(fp.get('fingerprint_id')) == fp_id \
+                    and str(fp.get('user_id')) != str(user_id):
                 raise BiometricConflictError('Fingerprint already registered to another user')
         for u in users:
             if str(u.get('id')) != str(user_id) and str(u.get('fingerprint_id')) == fp_id:
@@ -1055,31 +1139,26 @@ def enroll_fingerprint(user_id, fingerprint_id, template_data=None):
         target_user['fingerprint_id'] = fp_id
         _write_json_file(USERS_DB_PATH, users)
 
-        subject_id = get_or_create_bio_subject_id(user_id)
         # One active record per user. Keep the first, remove stale duplicates.
-        own_records = [fp for fp in fingerprints if str(_resolve_fp_user_id(fp)) == str(user_id)]
+        own_records = [fp for fp in fingerprints if str(fp.get('user_id')) == str(user_id)]
         if own_records:
             primary = own_records[0]
-            primary['subject_id'] = subject_id
             primary['fingerprint_id'] = fp_id
             primary['enrolled_at'] = now
             if template_data:
-                primary['template_data'] = encrypt_fingerprint_template(template_data)
-                primary['template_format'] = 'encrypted_template_v1'
+                primary['template_data'] = template_data
                 primary['template_updated_at'] = now
-            primary.pop('user_id', None)
             fingerprints = [fp for fp in fingerprints
-                            if str(_resolve_fp_user_id(fp)) != str(user_id) or fp is primary]
+                            if str(fp.get('user_id')) != str(user_id) or fp is primary]
         else:
             new_fp = {
                 'id': (max([f.get('id', 0) for f in fingerprints]) + 1) if fingerprints else 1,
-                'subject_id': subject_id,
+                'user_id': user_id,
                 'fingerprint_id': fp_id,
                 'enrolled_at': now
             }
             if template_data:
-                new_fp['template_data'] = encrypt_fingerprint_template(template_data)
-                new_fp['template_format'] = 'encrypted_template_v1'
+                new_fp['template_data'] = template_data
                 new_fp['template_updated_at'] = now
             fingerprints.append(new_fp)
 
@@ -1168,8 +1247,8 @@ def save_fingerprint_template(user_id, fingerprint_id, template_data):
     Persist the template captured by the gate at enrolment time. This is what
     the exit gate is later matched against.
 
-    Security: stores ONLY fingerprint templates (never images), encrypted at rest,
-    and linked to a pseudonymous subject ID (not raw user identity in this record).
+    Upserts on user_id so a re-enrolment refreshes the stored template rather
+    than leaving a stale one behind.
     """
     if not user_id or not fingerprint_id or not template_data:
         return False
@@ -1177,37 +1256,31 @@ def save_fingerprint_template(user_id, fingerprint_id, template_data):
     fingerprints = _read_json_file(FINGERPRINTS_DB_PATH)
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     fp_id = str(fingerprint_id)
-    subject_id = get_or_create_bio_subject_id(user_id)
-    encrypted = encrypt_fingerprint_template(template_data)
-    if not encrypted:
-        return False
 
     for fp in fingerprints:
-        owner = _resolve_fp_user_id(fp)
-        if owner and str(fp.get('fingerprint_id')) == fp_id and str(owner) != str(user_id):
+        if fp.get('user_id') and str(fp.get('fingerprint_id')) == fp_id \
+                and str(fp.get('user_id')) != str(user_id):
             raise BiometricConflictError('Fingerprint template already belongs to another user')
 
     for i, fp in enumerate(fingerprints):
-        owner = _resolve_fp_user_id(fp)
-        if str(owner) == str(user_id):
-            fingerprints[i]['subject_id'] = subject_id
+        if str(fp.get('user_id')) == str(user_id):
             fingerprints[i]['fingerprint_id'] = fp_id
-            fingerprints[i]['template_data'] = encrypted
-            fingerprints[i]['template_format'] = 'encrypted_template_v1'
+            try:
+                _st = encrypt_fingerprint_template(template_data) or template_data
+            except Exception:
+                _st = template_data
+            fingerprints[i]['template_data'] = _st
             fingerprints[i]['template_updated_at'] = now
             fingerprints[i].setdefault('enrolled_at', now)
-            # remove raw identity linkage from template record
-            fingerprints[i].pop('user_id', None)
             _write_json_file(FINGERPRINTS_DB_PATH, fingerprints)
             return True
 
     fingerprints.append({
         'id': (max([f.get('id', 0) for f in fingerprints]) + 1) if fingerprints else 1,
-        'subject_id': subject_id,
-        'fingerprint_id': fp_id,
+        'user_id': user_id,
+        'fingerprint_id': str(fingerprint_id),
         'enrolled_at': now,
-        'template_data': encrypted,
-        'template_format': 'encrypted_template_v1',
+        'template_data': template_data,
         'template_updated_at': now
     })
     _write_json_file(FINGERPRINTS_DB_PATH, fingerprints)
@@ -1225,16 +1298,21 @@ def get_stored_fingerprint_templates():
 
     stored = []
     for fp in fingerprints:
-        template = decrypt_fingerprint_template(fp.get('template_data'))
+        td = fp.get('template_data')
+        template = None
+        if isinstance(td, dict):
+            # Backward compat: support previously encrypted/stored dict payloads.
+            try:
+                template = decrypt_fingerprint_template(td)
+            except Exception:
+                template = None
+        if not template:
+            template = decode_fingerprint_template(td)
         if not template:
             continue
-        user_id = _resolve_fp_user_id(fp)
-        if not user_id:
-            continue
         stored.append({
-            'user_id': user_id,
+            'user_id': fp.get('user_id'),
             'fingerprint_id': fp.get('fingerprint_id'),
-            'subject_id': fp.get('subject_id') or fp.get('pseudonymous_id'),
             'template': template,
             'template_length': len(template),
             'enrolled_at': fp.get('enrolled_at')
@@ -1296,13 +1374,8 @@ def get_fingerprint(user_id):
     """Get fingerprint for a user"""
     fingerprints = _read_json_file(FINGERPRINTS_DB_PATH)
     for fp in fingerprints:
-        owner = _resolve_fp_user_id(fp)
-        if str(owner) == str(user_id):
-            out = dict(fp)
-            out['user_id'] = owner
-            # never expose encrypted/raw template blobs to callers
-            out.pop('template_data', None)
-            return out
+        if fp.get('user_id') == user_id:
+            return fp
     return None
 
 
@@ -1319,9 +1392,8 @@ def get_user_by_fingerprint(fingerprint_id):
     fp_id = str(fingerprint_id)
     owners = set()
     for fp in _read_json_file(FINGERPRINTS_DB_PATH):
-        owner = _resolve_fp_user_id(fp)
-        if str(fp.get('fingerprint_id')) == fp_id and owner:
-            owners.add(str(owner))
+        if str(fp.get('fingerprint_id')) == fp_id and fp.get('user_id'):
+            owners.add(str(fp.get('user_id')))
     for user in _read_json_file(USERS_DB_PATH):
         if str(user.get('fingerprint_id')) == fp_id and user.get('id'):
             owners.add(str(user.get('id')))
@@ -1352,15 +1424,9 @@ def get_all_fingerprints():
     Get all fingerprints from database
     
     Returns:
-        list: List of fingerprint dictionaries (template blobs never exposed)
+        list: List of all fingerprint dictionaries
     """
-    out = []
-    for fp in _read_json_file(FINGERPRINTS_DB_PATH):
-        item = dict(fp)
-        item['user_id'] = _resolve_fp_user_id(fp)
-        item.pop('template_data', None)
-        out.append(item)
-    return out
+    return _read_json_file(FINGERPRINTS_DB_PATH)
 
 
 def get_fingerprint_by_user(user_id):
@@ -1375,12 +1441,8 @@ def get_fingerprint_by_user(user_id):
     """
     fingerprints = _read_json_file(FINGERPRINTS_DB_PATH)
     for fp in fingerprints:
-        owner = _resolve_fp_user_id(fp)
-        if str(owner) == str(user_id):
-            out = dict(fp)
-            out['user_id'] = owner
-            out.pop('template_data', None)
-            return out
+        if str(fp.get('user_id')) == str(user_id):
+            return fp
     return None
 
 
@@ -1396,6 +1458,46 @@ FACE_MATCH_THRESHOLD = float(os.environ.get('FACE_MATCH_THRESHOLD', '0.38'))
 FACE_MATCH_MARGIN = float(os.environ.get('FACE_MATCH_MARGIN', '0.06'))
 FACE_DUPLICATE_THRESHOLD = float(os.environ.get('FACE_DUPLICATE_THRESHOLD', '0.18'))
 FACE_MIN_ENCODING_LEN = 64
+
+
+def _face_to_vector(value):
+    if not value or not isinstance(value, (list, tuple)):
+        return None
+    try:
+        vec = [float(v) for v in value]
+    except (TypeError, ValueError):
+        return None
+    if len(vec) < FACE_MIN_ENCODING_LEN:
+        return None
+    return vec
+
+
+def face_distance(a, b):
+    """Cosine distance between two face encodings (lower = more similar).
+
+    Encodings are expected to be L2-normalized. We compare by common prefix length
+    only as a safety guard; normal operation uses same-provider fixed-length vectors.
+    """
+    va = _face_to_vector(a)
+    vb = _face_to_vector(b)
+    if not va or not vb:
+        return None
+    n = min(len(va), len(vb))
+    if n <= 0:
+        return None
+    dot = 0.0
+    na = 0.0
+    nb = 0.0
+    for i in range(n):
+        x = va[i]
+        y = vb[i]
+        dot += x * y
+        na += x * x
+        nb += y * y
+    if na <= 0.0 or nb <= 0.0:
+        return None
+    # cosine distance
+    return 1.0 - (dot / ((na ** 0.5) * (nb ** 0.5)))
 
 
 def _face_to_vector(value):
@@ -1606,26 +1708,92 @@ def get_station_by_id(station_id):
 # FARE CALCULATION FUNCTIONS
 # ============================================================================
 
+def get_fare_details(from_id, to_id):
+    """Return distance/zone-based fare details for a station pair.
+
+    Uses station distance_km (zone/distance slab) as the primary published fare source.
+    Falls back to the stored fare matrix for backward compatibility.
+    """
+    from_id = int(from_id) if from_id is not None else None
+    to_id = int(to_id) if to_id is not None else None
+    if from_id is None or to_id is None:
+        return {'from_station_id': from_id, 'to_station_id': to_id, 'distance_km': None, 'zone_from': None, 'zone_to': None, 'fare': 30.0, 'fare_source': 'default'}
+
+    from_station = get_station_by_id(from_id) or {}
+    to_station = get_station_by_id(to_id) or {}
+    d1 = _station_distance_km(from_station)
+    d2 = _station_distance_km(to_station)
+
+    if from_id == to_id:
+        return {
+            'from_station_id': from_id,
+            'to_station_id': to_id,
+            'from_name': from_station.get('name', ''),
+            'to_name': to_station.get('name', ''),
+            'distance_km': 0.0,
+            'zone_from': from_station.get('zone'),
+            'zone_to': to_station.get('zone'),
+            'fare': 0.0,
+            'fare_source': 'distance_zone_slab',
+        }
+
+    # Primary: distance/zone slab calculation (published table)
+    if d1 is not None and d2 is not None:
+        dist = round(abs(d1 - d2), 2)
+        fare = float(_fare_for_distance_km(dist))
+        return {
+            'from_station_id': from_id,
+            'to_station_id': to_id,
+            'from_name': from_station.get('name', ''),
+            'to_name': to_station.get('name', ''),
+            'distance_km': dist,
+            'zone_from': from_station.get('zone'),
+            'zone_to': to_station.get('zone'),
+            'fare': fare,
+            'fare_source': 'distance_zone_slab',
+        }
+
+    # Fallback: stored fare matrix
+    fares = _read_json_file(FARES_DB_PATH)
+    for row in fares:
+        if row.get('from_station_id') == from_id and row.get('to_station_id') == to_id:
+            return {
+                'from_station_id': from_id,
+                'to_station_id': to_id,
+                'from_name': from_station.get('name', ''),
+                'to_name': to_station.get('name', ''),
+                'distance_km': row.get('distance_km'),
+                'zone_from': from_station.get('zone'),
+                'zone_to': to_station.get('zone'),
+                'fare': float(row.get('fare', 30.0)),
+                'fare_source': 'fare_matrix',
+            }
+
+    return {
+        'from_station_id': from_id,
+        'to_station_id': to_id,
+        'from_name': from_station.get('name', ''),
+        'to_name': to_station.get('name', ''),
+        'distance_km': None,
+        'zone_from': from_station.get('zone'),
+        'zone_to': to_station.get('zone'),
+        'fare': 30.0,
+        'fare_source': 'default',
+    }
+
+
 def get_fare(from_id, to_id):
     """
-    Get fare between two stations
+    Get fare between two stations (distance/zone-based).
     
     Args:
         from_id (int): Source station ID
         to_id (int): Destination station ID
         
     Returns:
-        float: Fare amount (default 30.0 if not found)
+        float: Fare amount
     """
-    if from_id == to_id:
-        return 5.0
-    
-    fares = _read_json_file(FARES_DB_PATH)
-    for fare in fares:
-        if fare.get('from_station_id') == from_id and fare.get('to_station_id') == to_id:
-            return fare.get('fare', 30.0)
-    
-    return 30.0
+    return float(get_fare_details(from_id, to_id).get('fare', 30.0))
 
 
 # ============================================================================
@@ -1677,7 +1845,7 @@ def get_active_travel(user_id):
     """
     travels = _read_json_file(TRAVELS_DB_PATH)
     for travel in reversed(travels):  # Check most recent first
-        if travel.get('user_id') == user_id and travel.get('status') == 'IN_PROGRESS':
+        if str(travel.get('user_id')) == str(user_id) and travel.get('status') == 'IN_PROGRESS':
             return travel
     return None
 
@@ -1696,7 +1864,7 @@ def get_all_active_travels():
     return active_travels
 
 
-def complete_travel(travel_id, to_station_name, to_station_id, fare):
+def complete_travel(travel_id, to_station_name, to_station_id, fare, fare_meta=None):
     """
     Complete a travel record
     
@@ -1704,7 +1872,8 @@ def complete_travel(travel_id, to_station_name, to_station_id, fare):
         travel_id (int): Travel ID
         to_station_name (str): Exit station name
         to_station_id (int): Exit station ID
-        fare (float): Fare amount
+        fare (float): Fare amount (final charged fare)
+        fare_meta (dict): optional fare breakdown (original/discount/concession)
         
     Returns:
         bool: True if successful, False if travel not found
@@ -1719,6 +1888,20 @@ def complete_travel(travel_id, to_station_name, to_station_id, fare):
             travels[i]['exit_time'] = now
             travels[i]['fare'] = fare
             travels[i]['status'] = 'COMPLETED'
+            if fare_meta and isinstance(fare_meta, dict):
+                travels[i]['original_fare'] = fare_meta.get('original_fare', fare)
+                travels[i]['discount_percent'] = fare_meta.get('discount_percent', 0)
+                travels[i]['discount_amount'] = fare_meta.get('discount_amount', 0)
+                travels[i]['final_fare'] = fare_meta.get('final_fare', fare)
+                travels[i]['concession_applied'] = bool(fare_meta.get('concession_applied'))
+                travels[i]['concession_category'] = fare_meta.get('concession_category')
+                travels[i]['concession_id'] = fare_meta.get('concession_id')
+            else:
+                travels[i]['original_fare'] = fare
+                travels[i]['discount_percent'] = 0
+                travels[i]['discount_amount'] = 0
+                travels[i]['final_fare'] = fare
+                travels[i]['concession_applied'] = False
             _write_json_file(TRAVELS_DB_PATH, travels)
             return True
     return False
@@ -1792,21 +1975,204 @@ def cancel_active_travel(user_id):
 # OPERATOR MANAGEMENT FUNCTIONS
 # ============================================================================
 
+def _normalize_operator_role(role):
+    r = str(role or '').strip().lower()
+    if r in ('admin', 'administrator'):
+        return 'admin'
+    if r in ('station_operator', 'operator', 'station operator'):
+        return 'station_operator'
+    return 'station_operator'
+
+
+def _normalize_operator_status(status, role='station_operator'):
+    s = str(status or '').strip().upper()
+    if s in ('PENDING', 'APPROVED', 'REJECTED', 'DISABLED'):
+        return s
+    # Existing/default accounts are treated as approved
+    return 'APPROVED'
+
+
+def _clean_operator_record(op):
+    item = dict(op or {})
+    item['role'] = _normalize_operator_role(item.get('role'))
+    item['status'] = _normalize_operator_status(item.get('status'), item.get('role'))
+    item['name'] = item.get('name') or item.get('username') or 'Operator'
+    item['username'] = item.get('username') or ''
+    item['station_id'] = item.get('station_id')
+    item['station_name'] = item.get('station_name') or ''
+    item['phone'] = item.get('phone') or ''
+    item['employee_id'] = item.get('employee_id') or ''
+    return item
+
+
 def get_operator(username):
     """
     Get operator by username
-    
-    Args:
-        username (str): Operator username
-        
-    Returns:
-        dict: Operator data if found, None otherwise
     """
     operators = _read_json_file(OPERATORS_DB_PATH)
     for op in operators:
         if op.get('username') == username:
-            return op
+            return _clean_operator_record(op)
     return None
+
+
+def get_operator_by_id(operator_id):
+    operators = _read_json_file(OPERATORS_DB_PATH) or []
+    for op in operators:
+        if str(op.get('id')) == str(operator_id):
+            return _clean_operator_record(op)
+    return None
+
+
+def get_all_operators():
+    operators = _read_json_file(OPERATORS_DB_PATH) or []
+    out = []
+    for op in operators:
+        item = _clean_operator_record(op)
+        # Never expose password hashes to templates/APIs by accident
+        item.pop('password', None)
+        out.append(item)
+    # admins first, then pending, then name
+    def _k(x):
+        return (0 if x.get('role') == 'admin' else 1, 0 if x.get('status') == 'PENDING' else 1, str(x.get('name') or '').lower())
+    out.sort(key=_k)
+    return out
+
+
+def upsert_operator(username, password_hash, name, role='station_operator', status='APPROVED', station_id=None, station_name='', phone='', employee_id=''):
+    operators = _read_json_file(OPERATORS_DB_PATH) or []
+    role = _normalize_operator_role(role)
+    status = _normalize_operator_status(status, role)
+    for i, op in enumerate(operators):
+        if op.get('username') == username:
+            operators[i]['password'] = password_hash
+            operators[i]['name'] = name
+            operators[i]['role'] = role
+            operators[i]['status'] = status
+            if station_id is not None:
+                operators[i]['station_id'] = station_id
+            if station_name:
+                operators[i]['station_name'] = station_name
+            if phone:
+                operators[i]['phone'] = phone
+            if employee_id:
+                operators[i]['employee_id'] = employee_id
+            _write_json_file(OPERATORS_DB_PATH, operators)
+            return _clean_operator_record(operators[i])
+    new_id = max([int(o.get('id', 0) or 0) for o in operators], default=0) + 1
+    rec = {
+        'id': new_id,
+        'username': username,
+        'password': password_hash,
+        'name': name,
+        'role': role,
+        'status': status,
+        'station_id': station_id,
+        'station_name': station_name or '',
+        'phone': phone or '',
+        'employee_id': employee_id or '',
+        'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    }
+    operators.append(rec)
+    _write_json_file(OPERATORS_DB_PATH, operators)
+    return _clean_operator_record(rec)
+
+
+def create_operator_signup(username, password_hash, name, station_id=None, station_name='', phone='', employee_id=''):
+    operators = _read_json_file(OPERATORS_DB_PATH) or []
+    username = str(username or '').strip()
+    for op in operators:
+        if str(op.get('username') or '').strip().lower() == username.lower():
+            return None, 'Username already exists. Please choose another.'
+    new_id = max([int(o.get('id', 0) or 0) for o in operators], default=0) + 1
+    rec = {
+        'id': new_id,
+        'username': username,
+        'password': password_hash,
+        'name': name,
+        'role': 'station_operator',
+        'status': 'PENDING',
+        'station_id': station_id,
+        'station_name': station_name or '',
+        'phone': phone or '',
+        'employee_id': employee_id or '',
+        'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    }
+    operators.append(rec)
+    _write_json_file(OPERATORS_DB_PATH, operators)
+    return _clean_operator_record(rec), None
+
+
+def set_operator_status(operator_id, status):
+    operators = _read_json_file(OPERATORS_DB_PATH) or []
+    status = _normalize_operator_status(status)
+    for i, op in enumerate(operators):
+        if str(op.get('id')) == str(operator_id):
+            if _normalize_operator_role(op.get('role')) == 'admin':
+                return None, 'Admin account status cannot be changed here.'
+            operators[i]['status'] = status
+            _write_json_file(OPERATORS_DB_PATH, operators)
+            return _clean_operator_record(operators[i]), None
+    return None, 'Operator not found.'
+
+
+def assign_anomaly_to_operator(report_id, operator_id):
+    reports = _read_json_file(FRAUD_REPORTS_DB_PATH) or []
+    op = get_operator_by_id(operator_id) if operator_id else None
+    if operator_id and (not op or op.get('role') != 'station_operator' or op.get('status') != 'APPROVED'):
+        return None, 'Select a valid approved station operator.'
+    for i, r in enumerate(reports):
+        if str(r.get('id')) == str(report_id):
+            if (r.get('type') or '').upper() != 'TRAVEL_TIME_ANOMALY':
+                return None, 'Only travel-time anomalies can be assigned.'
+            reports[i]['assigned_operator_id'] = op.get('id') if op else None
+            reports[i]['assigned_operator_username'] = op.get('username') if op else None
+            reports[i]['assigned_operator_name'] = op.get('name') if op else None
+            reports[i]['assigned_at'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S') if op else None
+            _write_json_file(FRAUD_REPORTS_DB_PATH, reports)
+            return reports[i], None
+    return None, 'Anomaly report not found.'
+
+
+def get_travel_counts_by_station():
+    """Return journey counts grouped by entry station (includes all travels)."""
+    travels = _read_json_file(TRAVELS_DB_PATH) or []
+    stations = get_all_stations() or []
+    name_by_id = {str(s.get('id')): s.get('name') for s in stations}
+    counts = {}
+    for s in stations:
+        counts[s.get('name')] = {'station_id': s.get('id'), 'station_name': s.get('name'), 'entry_count': 0, 'exit_count': 0, 'completed_count': 0}
+    for t in travels:
+        from_name = t.get('from_station') or name_by_id.get(str(t.get('from_station_id')), 'Unknown')
+        to_name = t.get('to_station') or name_by_id.get(str(t.get('to_station_id')), None)
+        if from_name not in counts:
+            counts[from_name] = {'station_id': t.get('from_station_id'), 'station_name': from_name, 'entry_count': 0, 'exit_count': 0, 'completed_count': 0}
+        counts[from_name]['entry_count'] += 1
+        if (t.get('status') or '').upper() == 'COMPLETED':
+            counts[from_name]['completed_count'] += 1
+        if to_name:
+            if to_name not in counts:
+                counts[to_name] = {'station_id': t.get('to_station_id'), 'station_name': to_name, 'entry_count': 0, 'exit_count': 0, 'completed_count': 0}
+            counts[to_name]['exit_count'] += 1
+    def _k(v):
+        try: return int(v.get('station_id') or 9999)
+        except Exception: return 9999
+    return sorted(counts.values(), key=_k)
+
+
+def get_anomaly_summary():
+    reports = _read_json_file(FRAUD_REPORTS_DB_PATH) or []
+    anomalies = []
+    penalty_total = 0.0
+    for r in reports:
+        if (r.get('type') or '').upper() == 'TRAVEL_TIME_ANOMALY':
+            anomalies.append(r)
+            try:
+                penalty_total += float(r.get('penalty_amount') or 0)
+            except Exception:
+                pass
+    anomalies.sort(key=lambda x: str(x.get('time') or ''), reverse=True)
+    return {'anomalies': anomalies, 'penalty_total': round(penalty_total, 2), 'count': len(anomalies)}
 
 
 # ============================================================================
@@ -1935,6 +2301,14 @@ def record_denial(user_id, reason, message):
     return notice
 
 
+def get_denials(user_id, limit=10):
+    """Return recent denial/anomaly notices for a user (newest first)."""
+    denials = _read_json_file(DENIALS_DB_PATH)
+    rows = [d for d in denials if str(d.get('user_id')) == str(user_id)]
+    rows.sort(key=lambda x: x.get('time', ''), reverse=True)
+    return rows[:limit]
+
+
 def get_denial(user_id):
     """
     Get the newest UNACKNOWLEDGED denial notice for a user.
@@ -1983,18 +2357,6 @@ def record_fraud_report(user_id, user_name, report_type, reason, message,
                         station_name=None, station_id=None):
     """
     Store a fraud / malfunction report for the operator dashboard.
-
-    Args:
-        user_id (int): ID of the reported passenger
-        user_name (str): Name of the passenger
-        report_type (str): Category, e.g. 'ILLEGAL_EXIT'
-        reason (str): Short reason code
-        message (str): Human readable description
-        station_name (str|None): Station where it happened
-        station_id (int|None): Station id where it happened
-
-    Returns:
-        dict: The stored report
     """
     reports = _read_json_file(FRAUD_REPORTS_DB_PATH)
 
@@ -2014,18 +2376,155 @@ def record_fraud_report(user_id, user_name, report_type, reason, message,
         'message': message,
         'station': station_name,
         'station_id': station_id,
-        'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'status': 'OPEN'
+        'time': datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        'status': 'OPEN',
+        'operator_action': None,
+        'operator_note': None,
+        'penalty_amount': None,
+        'penalty_bill_file': None,
+        'resolved_at': None,
+        'resolved_by': None,
+        'exit_allowed': False,
+        'override_status': None,
+        'travel_entry_time': None,
+        'used_at': None
     }
-
     reports.append(report)
-
-    if len(reports) > 200:
-        reports = reports[-200:]
-
     _write_json_file(FRAUD_REPORTS_DB_PATH, reports)
-
     return report
+
+
+def get_fraud_report_by_id(report_id):
+    reports = _read_json_file(FRAUD_REPORTS_DB_PATH)
+    for r in reports:
+        if str(r.get('id')) == str(report_id):
+            return r
+    return None
+
+
+def update_fraud_report(report_id, updates):
+    reports = _read_json_file(FRAUD_REPORTS_DB_PATH)
+    for i, r in enumerate(reports):
+        if str(r.get('id')) == str(report_id):
+            r.update(updates or {})
+            reports[i] = r
+            _write_json_file(FRAUD_REPORTS_DB_PATH, reports)
+            return r
+    return None
+
+
+def save_penalty_document(file_storage, prefix):
+    """Save uploaded penalty bill proof and return filename."""
+    if not file_storage or not getattr(file_storage, 'filename', ''):
+        return None
+    os.makedirs(PENALTY_DOCS_DIR, exist_ok=True)
+    orig = os.path.basename(file_storage.filename)
+    ext = os.path.splitext(orig)[1].lower()
+    if ext not in ('.jpg', '.jpeg', '.png', '.pdf'):
+        ext = '.bin' if ext else '.dat'
+    safe = re.sub(r'[^A-Za-z0-9._-]', '_', os.path.splitext(orig)[0])[:40] or 'penalty'
+    fname = f"{prefix}_{int(time.time())}_{secrets.token_hex(4)}_{safe}{ext}"
+    fpath = os.path.join(PENALTY_DOCS_DIR, fname)
+    file_storage.save(fpath)
+    return fname
+
+
+def get_active_travel_anomaly_override(user_id):
+    """Return active operator-approved anomaly override for a user's IN_PROGRESS travel, if any."""
+    travel = get_active_travel(user_id)
+    if not travel:
+        return None
+    reports = _read_json_file(FRAUD_REPORTS_DB_PATH)
+    if not isinstance(reports, list):
+        return None
+    travel_entry = str(travel.get('entry_time') or '').strip()
+
+    # Prefer exact travel match first; then any active approved override for this user.
+    fallback = None
+    for r in reversed(reports):
+        if str(r.get('user_id')) != str(user_id):
+            continue
+        if (r.get('type') or '').upper() != 'TRAVEL_TIME_ANOMALY':
+            continue
+        status = (r.get('status') or '').upper()
+        override_status = (r.get('override_status') or '').upper()
+        exit_allowed = r.get('exit_allowed')
+        is_allowed = (exit_allowed is True or str(exit_allowed).lower() == 'true'
+                      or status == 'APPROVED_EXIT' or override_status == 'ACTIVE')
+        if not is_allowed or override_status == 'USED':
+            continue
+        rt = str(r.get('travel_entry_time') or '').strip()
+        if rt and travel_entry and rt == travel_entry:
+            return r
+        if fallback is None:
+            fallback = r
+    # If there is a current stuck travel, an operator-approved ACTIVE override for the same user is valid.
+    return fallback
+
+
+def mark_travel_anomaly_override_used(user_id, report_id):
+    reports = _read_json_file(FRAUD_REPORTS_DB_PATH)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    changed = False
+    for i, r in enumerate(reports):
+        if str(r.get('id')) == str(report_id) and str(r.get('user_id')) == str(user_id):
+            r['override_status'] = 'USED'
+            r['used_at'] = now
+            r['status'] = 'RESOLVED'
+            r['exit_allowed'] = False
+            reports[i] = r
+            changed = True
+            break
+    if changed:
+        _write_json_file(FRAUD_REPORTS_DB_PATH, reports)
+
+def record_offline_transactions(records, device_id=None):
+    """Store offline gate transactions idempotently (dedupe by client_tx_id)."""
+    _init_offline_transactions_db()
+    rows = _read_json_file(OFFLINE_TRANSACTIONS_DB_PATH)
+    if not isinstance(rows, list):
+        rows = []
+    existing = {str(r.get('client_tx_id')) for r in rows if r.get('client_tx_id')}
+    now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    added = 0
+    duplicates = 0
+    accepted_ids = []
+    for rec in (records or []):
+        if not isinstance(rec, dict):
+            continue
+        client_tx_id = str(rec.get('client_tx_id') or rec.get('tx_id') or '').strip()
+        if not client_tx_id:
+            # skip records without idempotency key
+            continue
+        if client_tx_id in existing:
+            duplicates += 1
+            accepted_ids.append(client_tx_id)
+            continue
+        row = {
+            'id': (max([r.get('id', 0) for r in rows]) + 1) if rows else 1,
+            'client_tx_id': client_tx_id,
+            'user_id': rec.get('user_id'),
+            'fingerprint_id': rec.get('fingerprint_id'),
+            'gate_id': rec.get('gate_id') or rec.get('device_id') or device_id,
+            'device_id': rec.get('device_id') or device_id,
+            'gate_type': rec.get('gate_type') or rec.get('action'),
+            'station_name': rec.get('station_name'),
+            'station_id': rec.get('station_id'),
+            'timestamp': rec.get('timestamp') or rec.get('time') or now,
+            'result': rec.get('result') or rec.get('status'),
+            'amount': rec.get('amount') or rec.get('fare'),
+            'balance_after': rec.get('balance_after'),
+            'offline': True,
+            'synced_at': now,
+            'raw': rec,
+        }
+        rows.append(row)
+        existing.add(client_tx_id)
+        accepted_ids.append(client_tx_id)
+        added += 1
+    _write_json_file(OFFLINE_TRANSACTIONS_DB_PATH, rows)
+    return {'added': added, 'duplicates': duplicates, 'accepted_ids': accepted_ids, 'total': len(rows)}
+
 
 
 def get_fraud_reports(limit=20):
@@ -2369,12 +2868,11 @@ def wake_deferred_sync_requests(device_id):
 
 
 def get_fingerprint_template(user_id):
-    """Get fingerprint template data for user (internal use)."""
+    """Get fingerprint template data for user"""
     fingerprints = _read_json_file(FINGERPRINTS_DB_PATH)
     for fp in fingerprints:
-        owner = _resolve_fp_user_id(fp)
-        if str(owner) == str(user_id):
-            return decrypt_fingerprint_template(fp.get('template_data'))
+        if fp.get('user_id') == user_id:
+            return fp.get('template_data')
     return None
 
 
@@ -2788,9 +3286,343 @@ def get_device_by_id(device_id):
     return None
 
 
+# ============================================================================
+# CONCESSION MANAGEMENT
+# ============================================================================
+
+def _parse_dob(dob_str):
+    try:
+        return datetime.strptime((dob_str or '').strip(), '%Y-%m-%d').date()
+    except Exception:
+        return None
+
+
+def calculate_age(dob_str, on_date=None):
+    dob = _parse_dob(dob_str)
+    if not dob:
+        return None
+    today = on_date or datetime.now().date()
+    years = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+    return years
+
+
+def _concession_validity_days(category):
+    if (category or '').upper() == 'STUDENT':
+        return CONCESSION_VALIDITY_DAYS_STUDENT
+    return CONCESSION_VALIDITY_DAYS_SENIOR
+
+
+def _concession_discount_percent(category):
+    if (category or '').upper() == 'STUDENT':
+        return STUDENT_DISCOUNT_PERCENT
+    return SENIOR_DISCOUNT_PERCENT
+
+
+def _normalize_concession_status(rec):
+    """Return record with effective status (auto-expire if past validity)."""
+    if not rec:
+        return rec
+    rec = dict(rec)
+    status = (rec.get('status') or '').upper()
+    valid_until = rec.get('valid_until')
+    if status == 'APPROVED' and valid_until:
+        try:
+            exp = datetime.strptime(valid_until, '%Y-%m-%d').date()
+            if datetime.now().date() > exp:
+                rec['status'] = 'EXPIRED'
+        except Exception:
+            pass
+    return rec
+
+
+def get_concessions(user_id=None):
+    recs = _read_json_file(CONCESSIONS_DB_PATH)
+    if not isinstance(recs, list):
+        recs = []
+    out = []
+    for r in recs:
+        rr = _normalize_concession_status(r)
+        if user_id is None or str(rr.get('user_id')) == str(user_id):
+            out.append(rr)
+    # persist auto-expired statuses
+    if out:
+        changed = False
+        by_id = {str(r.get('id')): r for r in out}
+        for i, r in enumerate(recs):
+            nr = by_id.get(str(r.get('id')))
+            if nr and nr.get('status') != r.get('status'):
+                recs[i]['status'] = nr['status']
+                recs[i]['updated_at'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                changed = True
+        if changed:
+            _write_json_file(CONCESSIONS_DB_PATH, recs)
+    out.sort(key=lambda x: x.get('applied_at') or '', reverse=True)
+    return out
+
+
+def get_concession_by_id(concession_id):
+    for r in get_concessions():
+        if str(r.get('id')) == str(concession_id):
+            return r
+    return None
+
+
+def get_user_concession(user_id):
+    """Most recent concession application for a user."""
+    recs = get_concessions(user_id=user_id)
+    return recs[0] if recs else None
+
+
+def get_active_concession_for_user(user_id):
+    """Approved, non-expired concession for fare discount (or None)."""
+    rec = get_user_concession(user_id)
+    if not rec:
+        return None
+    rec = _normalize_concession_status(rec)
+    if rec.get('status') != 'APPROVED':
+        return None
+    # validate age/category still makes sense
+    dob = rec.get('dob')
+    age = calculate_age(dob) if dob else rec.get('age')
+    if age is None:
+        return None
+    cat = (rec.get('category') or '').upper()
+    if cat == 'STUDENT':
+        if age < STUDENT_MIN_AGE or age > STUDENT_MAX_AGE:
+            return None
+    elif cat == 'SENIOR':
+        gender = (rec.get('gender') or '').lower()
+        min_age = SENIOR_FEMALE_MIN_AGE if gender == 'female' else SENIOR_MALE_MIN_AGE
+        if age < min_age:
+            return None
+    else:
+        return None
+    # expiry
+    valid_until = rec.get('valid_until')
+    if valid_until:
+        try:
+            if datetime.now().date() > datetime.strptime(valid_until, '%Y-%m-%d').date():
+                return None
+        except Exception:
+            return None
+    return rec
+
+
+def user_has_blocking_concession(user_id):
+    """True if user already has a pending/approved (non-expired) concession."""
+    rec = get_user_concession(user_id)
+    if not rec:
+        return False
+    status = (rec.get('status') or '').upper()
+    if status in ('PENDING',):
+        return True
+    if status == 'APPROVED':
+        # approved but expired can reapply
+        r = _normalize_concession_status(rec)
+        return r.get('status') == 'APPROVED'
+    return False
+
+
+def save_concession_document(file_storage, prefix):
+    """Save uploaded document to concession_docs and return filename."""
+    if not file_storage or not getattr(file_storage, 'filename', ''):
+        return None
+    os.makedirs(CONCESSION_DOCS_DIR, exist_ok=True)
+    orig = os.path.basename(file_storage.filename)
+    ext = os.path.splitext(orig)[1].lower()
+    if ext not in ('.jpg', '.jpeg', '.png', '.pdf'):
+        ext = '.bin' if ext else '.dat'
+    safe = re.sub(r'[^A-Za-z0-9._-]', '_', os.path.splitext(orig)[0])[:40] or 'doc'
+    fname = f"{prefix}_{int(time.time())}_{secrets.token_hex(4)}_{safe}{ext}"
+    fpath = os.path.join(CONCESSION_DOCS_DIR, fname)
+    file_storage.save(fpath)
+    return fname
+
+
+def create_concession_application(user_id, data, files=None):
+    """Create a new concession application. Returns (record, error)."""
+    files = files or {}
+    category = (data.get('category') or '').upper().strip()
+    if category not in ('STUDENT', 'SENIOR'):
+        return None, 'Invalid concession category.'
+
+    existing = get_user_concession(user_id)
+    if existing:
+        st = (existing.get('status') or '').upper()
+        if st == 'PENDING':
+            return None, 'You already have a pending concession application.'
+        if st == 'APPROVED':
+            return None, 'You already have an approved concession. Renew or wait for expiry.'
+
+    full_name = (data.get('full_name') or '').strip()
+    dob = (data.get('dob') or '').strip()
+    if not full_name or not dob:
+        return None, 'Full name and date of birth are required.'
+    age = calculate_age(dob)
+    if age is None:
+        return None, 'Invalid date of birth.'
+    if age < 0 or age > 120:
+        return None, 'Invalid date of birth.'
+
+    rec = {
+        'id': secrets.token_hex(8),
+        'user_id': str(user_id),
+        'category': category,
+        'full_name': full_name,
+        'dob': dob,
+        'age': age,
+        'gender': (data.get('gender') or '').strip().lower(),
+        'discount_percent': _concession_discount_percent(category),
+        'status': 'PENDING',
+        'applied_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'updated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'reviewed_at': None,
+        'reviewed_by': None,
+        'valid_from': None,
+        'valid_until': None,
+        'remarks': '',
+    }
+
+    if category == 'STUDENT':
+        if age < STUDENT_MIN_AGE or age > STUDENT_MAX_AGE:
+            return None, f'Student concession is available for age {STUDENT_MIN_AGE}-{STUDENT_MAX_AGE} years only.'
+        rec['college_name'] = (data.get('college_name') or '').strip()
+        rec['student_id_number'] = (data.get('student_id_number') or '').strip()
+        rec['course'] = (data.get('course') or '').strip()
+        rec['academic_year'] = (data.get('academic_year') or '').strip()
+        for field, label in [('college_name','College/School name'),('student_id_number','Student ID'),('course','Course'),('academic_year','Academic year')]:
+            if not rec[field]:
+                return None, f'{label} is required for student concession.'
+        id_doc = save_concession_document(files.get('student_id_card'), f"{user_id}_student_id")
+        bonafide = save_concession_document(files.get('bonafide_certificate'), f"{user_id}_bonafide")
+        if not id_doc or not bonafide:
+            return None, 'Student ID card and current bonafide certificate uploads are required.'
+        rec['student_id_card_file'] = id_doc
+        rec['bonafide_file'] = bonafide
+
+    else:  # SENIOR
+        gender = rec['gender']
+        if gender not in ('male', 'female', 'other'):
+            return None, 'Gender is required for senior citizen concession.'
+        min_age = SENIOR_FEMALE_MIN_AGE if gender == 'female' else SENIOR_MALE_MIN_AGE
+        if age < min_age:
+            label = 'Women' if gender == 'female' else 'Men'
+            return None, f'Senior concession eligibility: {label} aged {min_age}+.'
+        rec['govt_id_type'] = (data.get('govt_id_type') or '').strip()
+        rec['govt_id_number'] = (data.get('govt_id_number') or '').strip()
+        if not rec['govt_id_type'] or not rec['govt_id_number']:
+            return None, 'Government ID type and ID number are required.'
+        age_proof = save_concession_document(files.get('age_proof'), f"{user_id}_ageproof")
+        if not age_proof:
+            return None, 'Age-proof document upload is required.'
+        rec['age_proof_file'] = age_proof
+
+    recs = _read_json_file(CONCESSIONS_DB_PATH)
+    if not isinstance(recs, list):
+        recs = []
+    # remove old rejected/expired/revoked record for same user
+    recs = [r for r in recs if not (str(r.get('user_id')) == str(user_id) and (r.get('status') or '').upper() in ('REJECTED','EXPIRED','REVOKED'))]
+    recs.append(rec)
+    _write_json_file(CONCESSIONS_DB_PATH, recs)
+    return rec, None
+
+
+def review_concession(concession_id, action, reviewer='operator', remarks=''):
+    """Approve/reject/revoke/renew a concession."""
+    action = (action or '').upper().strip()
+    recs = _read_json_file(CONCESSIONS_DB_PATH)
+    if not isinstance(recs, list):
+        recs = []
+    now = datetime.now()
+    now_str = now.strftime('%Y-%m-%d %H:%M:%S')
+    for i, r in enumerate(recs):
+        if str(r.get('id')) != str(concession_id):
+            continue
+        status = (r.get('status') or '').upper()
+        if action == 'APPROVE':
+            if status != 'PENDING':
+                return None, 'Only pending applications can be approved.'
+            r['status'] = 'APPROVED'
+            r['valid_from'] = now.date().isoformat()
+            days = _concession_validity_days(r.get('category'))
+            r['valid_until'] = (now.date() + __import__('datetime').timedelta(days=days)).isoformat()
+        elif action == 'REJECT':
+            if status != 'PENDING':
+                return None, 'Only pending applications can be rejected.'
+            r['status'] = 'REJECTED'
+        elif action == 'REVOKE':
+            if status not in ('APPROVED', 'PENDING'):
+                return None, 'Only approved or pending applications can be revoked.'
+            r['status'] = 'REVOKED'
+        elif action == 'RENEW':
+            if status not in ('APPROVED', 'EXPIRED'):
+                return None, 'Only approved or expired applications can be renewed.'
+            r['status'] = 'APPROVED'
+            r['valid_from'] = now.date().isoformat()
+            days = _concession_validity_days(r.get('category'))
+            r['valid_until'] = (now.date() + __import__('datetime').timedelta(days=days)).isoformat()
+        else:
+            return None, 'Invalid action.'
+        r['reviewed_at'] = now_str
+        r['reviewed_by'] = reviewer
+        r['remarks'] = (remarks or '').strip()
+        r['updated_at'] = now_str
+        if r.get('dob'):
+            age = calculate_age(r['dob'])
+            if age is not None:
+                r['age'] = age
+        recs[i] = r
+        _write_json_file(CONCESSIONS_DB_PATH, recs)
+        return _normalize_concession_status(r), None
+    return None, 'Concession application not found.'
+
+
 if __name__ == '__main__':
     """
     Initialize database when run directly
     Usage: python json_db.py
     """
     init_db()
+
+
+def record_offline_enrollments(records, device_id=None):
+    """Store offline enrollments idempotently (dedupe by client_enroll_id)."""
+    _init_offline_enrollments_db()
+    rows = _read_json_file(OFFLINE_ENROLLMENTS_DB_PATH)
+    if not isinstance(rows, list):
+        rows = []
+    existing = {str(r.get('client_enroll_id')) for r in rows if r.get('client_enroll_id')}
+    now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    added = 0
+    duplicates = 0
+    accepted_ids = []
+    for rec in (records or []):
+        if not isinstance(rec, dict):
+            continue
+        cid = str(rec.get('client_enroll_id') or rec.get('enrollment_id') or rec.get('id') or '').strip()
+        if not cid:
+            continue
+        if cid in existing:
+            duplicates += 1
+            accepted_ids.append(cid)
+            continue
+        row = {
+            'id': (max([r.get('id', 0) for r in rows]) + 1) if rows else 1,
+            'client_enroll_id': cid,
+            'fingerprint_id': rec.get('fingerprint_id'),
+            'user_id': rec.get('user_id'),
+            'device_id': rec.get('device_id') or device_id,
+            'gate_id': rec.get('gate_id') or rec.get('device_id') or device_id,
+            'station_name': rec.get('station_name'),
+            'station_id': rec.get('station_id'),
+            'timestamp': rec.get('timestamp') or rec.get('time') or now,
+            'synced_at': now,
+            'status': 'PENDING_SERVER_LINK',
+            'raw': rec,
+        }
+        rows.append(row)
+        existing.add(cid)
+        accepted_ids.append(cid)
+        added += 1
+    _write_json_file(OFFLINE_ENROLLMENTS_DB_PATH, rows)
+    return {'added': added, 'duplicates': duplicates, 'accepted_ids': accepted_ids, 'total': len(rows)}

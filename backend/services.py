@@ -15,11 +15,11 @@ from datetime import datetime
 MINIMUM_BALANCE = 50.0
 EXIT_GRACE_WINDOW_SECS = 20
 ENTRY_GRACE_WINDOW_SECS = 20
-# Demo-mode travel-time anomaly detection (seconds) for easy testing.
-SECONDS_PER_HOP = 15
-TRAVEL_TIME_BUFFER_SECONDS = 10
-MIN_VALID_SECONDS_PER_HOP = 20
-MAX_VALID_SECONDS_PER_HOP = 40
+# Travel-time anomaly detection (seconds).
+# Travel is allowed within 1 hour. After 1 hour, exit is blocked as anomaly
+# and operator must review/collect penalty before allowing one-time exit.
+MIN_VALID_TRAVEL_SECONDS = 0      # no minimum fast-travel restriction
+MAX_VALID_TRAVEL_SECONDS = 3600   # 1 hour
 STATION_LINE_ORDER = [1, 2, 3, 4, 5, 6, 7, 8]
 STATION_ID_ALIASES = {10: 1}
 
@@ -35,7 +35,7 @@ def wallet_credit(user_id, amount, description='Wallet Recharge'):
     return {'success': True, 'new_balance': new_bal}
 
 
-def wallet_debit(user_id, amount, description='Fare Deduction'):
+def wallet_debit(user_id, amount, description='Fare Deduction', meta=None):
     w = db.get_wallet(user_id)
     if not w:
         return {'success': False, 'message': 'Please create a wallet first'}
@@ -43,7 +43,7 @@ def wallet_debit(user_id, amount, description='Fare Deduction'):
         return {'success': False, 'message': 'Insufficient balance'}
     new_bal = w['balance'] - amount
     db.update_wallet_balance(user_id, new_bal)
-    db.add_transaction(user_id, amount, 'DEBIT', description)
+    db.add_transaction(user_id, amount, 'DEBIT', description, meta=meta)
     return {'success': True, 'new_balance': new_bal}
 
 
@@ -57,6 +57,48 @@ def wallet_has_min_balance(user_id):
 # ---------------- FARE SERVICE ----------------
 def calculate_fare(from_station_id, to_station_id):
     return db.get_fare(from_station_id, to_station_id)
+
+
+def calculate_fare_with_concession(user_id, from_station_id, to_station_id):
+    """Calculate fare and apply approved concession (if any) once per journey.
+
+    Returns dict: original_fare, discount_percent, discount_amount, final_fare,
+    concession_applied, concession_category, concession_id.
+    """
+    original = float(calculate_fare(from_station_id, to_station_id) or 0)
+    result = {
+        'original_fare': original,
+        'discount_percent': 0,
+        'discount_amount': 0.0,
+        'final_fare': original,
+        'concession_applied': False,
+        'concession_category': None,
+        'concession_id': None,
+        'concession_name': None,
+    }
+    try:
+        concession = db.get_active_concession_for_user(user_id)
+    except Exception:
+        concession = None
+    if not concession:
+        return result
+    percent = float(concession.get('discount_percent') or 0)
+    if percent <= 0:
+        return result
+    discount_amount = round((original * percent) / 100.0, 2)
+    final_fare = round(original - discount_amount, 2)
+    if final_fare < 0:
+        final_fare = 0.0
+    result.update({
+        'discount_percent': percent,
+        'discount_amount': discount_amount,
+        'final_fare': final_fare,
+        'concession_applied': True,
+        'concession_category': concession.get('category'),
+        'concession_id': concession.get('id'),
+        'concession_name': concession.get('full_name'),
+    })
+    return result
 
 
 # ---------------- TRAVEL TIME ANOMALY SERVICE ----------------
@@ -73,17 +115,16 @@ def _station_line_index(station_id):
 
 
 def estimate_travel_seconds(from_station_id, to_station_id):
-    """Demo rule: 15 sec base per station hop, +10 sec buffer; clamped to 20-40 sec per hop."""
+    """Validation window: allowed until 1 hour max (absolute)."""
     from_idx = _station_line_index(from_station_id)
     to_idx = _station_line_index(to_station_id)
     hops = abs(to_idx - from_idx) if from_idx is not None and to_idx is not None else 1
     hops = max(hops, 1)
-    base_seconds = hops * SECONDS_PER_HOP
-    min_seconds = hops * MIN_VALID_SECONDS_PER_HOP
-    max_seconds = hops * MAX_VALID_SECONDS_PER_HOP
-    allowed_seconds = base_seconds + TRAVEL_TIME_BUFFER_SECONDS
-    allowed_seconds = max(min_seconds, min(max_seconds, allowed_seconds))
-    return base_seconds, allowed_seconds, hops
+    min_seconds = MIN_VALID_TRAVEL_SECONDS
+    max_seconds = MAX_VALID_TRAVEL_SECONDS
+    # Keep allowed_seconds as the max bound for backward-compatible callers/fields.
+    allowed_seconds = max_seconds
+    return min_seconds, allowed_seconds, hops
 
 
 def get_travel_elapsed_seconds(entry_time_value, now=None):
@@ -100,15 +141,23 @@ def get_travel_elapsed_seconds(entry_time_value, now=None):
 
 def evaluate_travel_time(active_travel, to_station_id, now=None):
     from_station_id = active_travel.get('from_station_id')
-    base_seconds, allowed_seconds, hops = estimate_travel_seconds(from_station_id, to_station_id)
+    min_seconds, max_seconds, hops = estimate_travel_seconds(from_station_id, to_station_id)
     elapsed_seconds = get_travel_elapsed_seconds(active_travel.get('entry_time'), now=now)
-    exceeded = elapsed_seconds is not None and elapsed_seconds > allowed_seconds
+    too_fast = elapsed_seconds is not None and elapsed_seconds < min_seconds
+    too_slow = elapsed_seconds is not None and elapsed_seconds > max_seconds
+    exceeded = too_fast or too_slow
+    reason = 'too_fast' if too_fast else ('too_slow' if too_slow else None)
     return {
         'hops': hops,
-        'base_seconds': base_seconds,
-        'allowed_seconds': allowed_seconds,
+        'base_seconds': min_seconds,      # min valid (backward-compat field name)
+        'min_seconds': min_seconds,
+        'max_seconds': max_seconds,
+        'allowed_seconds': max_seconds,   # backward-compat
         'elapsed_seconds': elapsed_seconds,
-        'exceeded': exceeded
+        'exceeded': exceeded,
+        'too_fast': too_fast,
+        'too_slow': too_slow,
+        'reason': reason
     }
 
 
@@ -125,6 +174,11 @@ def do_entry(user_id, station_name=None, station_id=None):
     user = db.get_user_by_id(user_id)
     if not user:
         return {'status': 'denied', 'reason': 'User not found'}
+
+    if user.get('blocked') or user.get('is_blocked') or str(user.get('status','')).upper() == 'BLOCKED':
+        db.add_log('ALERT', f"ENTRY BLOCKED USER: {user.get('name')} ({user_id})")
+        db.record_denial(user_id, 'User Blocked', f'Entry denied - user account is blocked. Contact operator.')
+        return {'status':'denied','reason':'User Blocked','user_name':user.get('name'),'gate_open':False,'led':'red','beep':'error','show_popup':True,'popup_message':'Account blocked. Please contact operator.'}
 
     # Check if wallet exists
     w = db.get_wallet(user_id)
@@ -260,6 +314,11 @@ def do_exit(user_id, station_name=None, station_id=None):
     if not user:
         return {'status': 'denied', 'reason': 'User not found'}
 
+    if user.get('blocked') or user.get('is_blocked') or str(user.get('status','')).upper() == 'BLOCKED':
+        db.add_log('ALERT', f"EXIT BLOCKED USER: {user.get('name')} ({user_id})")
+        db.record_denial(user_id, 'User Blocked', f'Exit denied - user account is blocked. Contact operator.')
+        return {'status':'denied','reason':'User Blocked','user_name':user.get('name'),'gate_open':False,'led':'red','beep':'error','show_popup':True,'popup_message':'Account blocked. Please contact operator.'}
+
     active = db.get_active_travel(user_id)
     if not active:
         # The journey may have just been completed but the gate did not actually
@@ -313,7 +372,24 @@ def do_exit(user_id, station_name=None, station_id=None):
 
     from_id = active['from_station_id']
     from_name = active['from_station']
-    fare = calculate_fare(from_id, station_id)
+
+    # Anomaly: same-station exit (suspicious/invalid journey)
+    if str(from_id) == str(station_id):
+        db.add_log('ALERT', f"SAME STATION EXIT ANOMALY: {user['name']} station={station_name}")
+        db.record_denial(user_id, 'Same Station Exit', f'Exit denied - entry and exit station are same ({station_name}).')
+        db.record_fraud_report(user_id, user['name'], 'SAME_STATION_EXIT', 'Same Station Exit',
+                               f'Passenger attempted exit at same station as entry ({station_name}).',
+                               station_name=station_name, station_id=station_id)
+        return {'status':'denied','reason':'Same Station Exit','user_name':user['name'],'gate_open':False,'led':'red','beep':'error','show_popup':True,'popup_message':f'Exit denied: same station as entry ({station_name}). Reported to operator.'}
+
+    fare_info = calculate_fare_with_concession(user_id, from_id, station_id)
+    fare = fare_info['final_fare']
+    original_fare = fare_info['original_fare']
+    discount_amount = fare_info['discount_amount']
+    discount_percent = fare_info['discount_percent']
+    concession_applied = fare_info['concession_applied']
+    concession_category = fare_info.get('concession_category')
+    concession_id = fare_info.get('concession_id')
     time_check = evaluate_travel_time(active, station_id)
 
     w = db.get_wallet(user_id)
@@ -330,24 +406,70 @@ def do_exit(user_id, station_name=None, station_id=None):
 
     bal = w['balance']
 
-    if time_check['exceeded']:
+    anomaly_override = None
+    try:
+        anomaly_override = db.get_active_travel_anomaly_override(user_id)
+    except Exception as e:
+        db.add_log('WARN', f"ANOMALY OVERRIDE LOOKUP ERROR: user={user_id} err={e}")
+        anomaly_override = None
+
+    # Fallback: if lookup missed but operator approved this user's anomaly, allow current stuck travel.
+    if not anomaly_override and time_check.get('exceeded'):
+        try:
+            reports = db._read_json_file(db.FRAUD_REPORTS_DB_PATH)
+            travel_entry = str(active.get('entry_time') or '').strip()
+            for r in reversed(reports):
+                if str(r.get('user_id')) != str(user_id):
+                    continue
+                if (r.get('type') or '').upper() != 'TRAVEL_TIME_ANOMALY':
+                    continue
+                st = (r.get('status') or '').upper()
+                ov = (r.get('override_status') or '').upper()
+                if ov == 'USED':
+                    continue
+                if not (r.get('exit_allowed') or st == 'APPROVED_EXIT' or ov == 'ACTIVE'):
+                    continue
+                rt = str(r.get('travel_entry_time') or '').strip()
+                if rt and travel_entry and rt != travel_entry:
+                    continue
+                anomaly_override = r
+                break
+        except Exception as e:
+            db.add_log('WARN', f"ANOMALY OVERRIDE FALLBACK ERROR: user={user_id} err={e}")
+
+    if anomaly_override:
+        db.add_log('INFO', f"ANOMALY OVERRIDE FOUND: user={user_id} report={anomaly_override.get('id')} status={anomaly_override.get('status')} override={anomaly_override.get('override_status')}")
+
+    if time_check['exceeded'] and not anomaly_override:
+        db.add_log('WARN', f"ANOMALY BLOCK: user={user_id} travel={active.get('id')} no active override found")
         elapsed = time_check['elapsed_seconds']
-        allowed = time_check['allowed_seconds']
-        base = time_check['base_seconds']
+        min_s = time_check['min_seconds']
+        max_s = time_check['max_seconds']
         elapsed_txt = f'{elapsed:.1f}' if elapsed is not None else 'unknown'
+        if time_check.get('too_fast'):
+            reason_txt = f'too fast (minimum {int(min_s)}s required)'
+            short_reason = 'Travel Too Fast'
+        else:
+            reason_txt = f'travel exceeded {int(max_s)}s (1 hour limit). Fine/penalty review required'
+            short_reason = 'Travel Time Exceeded (1 hour)'
         msg = (f'Suspicious travel time: {from_name} -> {station_name} took {elapsed_txt} sec '
-               f'(allowed {allowed} sec = {base} sec + {TRAVEL_TIME_BUFFER_SECONDS} sec buffer, demo cap {MIN_VALID_SECONDS_PER_HOP}-{MAX_VALID_SECONDS_PER_HOP} sec/hop). Exit rejected.')
+               f'({reason_txt}). Exit rejected until operator review/penalty approval.')
         db.add_log('ALERT', f"TRAVEL TIME ANOMALY: {user['name']} {from_name}->{station_name} "
-                            f"elapsed={elapsed_txt}s allowed={allowed}s")
+                            f"elapsed={elapsed_txt}s valid={min_s}-{max_s}s reason={time_check.get('reason')}")
         db.record_denial(user_id, 'Travel Time Anomaly',
-                         f'Exit rejected: unreliable travel time ({elapsed_txt}s taken, max allowed {allowed}s for {from_name} -> {station_name}). Reported to operator.')
+                         f'Exit rejected: unreliable travel time ({elapsed_txt}s, {reason_txt}, valid {min_s}-{max_s}s for {from_name} -> {station_name}). Reported to operator.')
         db.add_transaction(user_id, 0, 'BLOCKED',
-                           f'Exit blocked - suspicious travel time {elapsed_txt}/{allowed}s for {from_name} -> {station_name}')
-        db.record_fraud_report(
-            user_id, user['name'], 'TRAVEL_TIME_ANOMALY', 'Unreliable Travel Time',
+                           f'Exit blocked - suspicious travel time {elapsed_txt}s ({reason_txt}) for {from_name} -> {station_name}')
+        report = db.record_fraud_report(
+            user_id, user['name'], 'TRAVEL_TIME_ANOMALY', short_reason,
             msg,
             station_name=station_name, station_id=station_id
         )
+        try:
+            if report and active.get('entry_time'):
+                db.update_fraud_report(report.get('id'), {'travel_entry_time': active.get('entry_time'), 'travel_from': from_name, 'travel_to': station_name})
+        except Exception:
+            pass
         return {
             'status': 'denied',
             'reason': 'Travel Time Anomaly',
@@ -361,13 +483,18 @@ def do_exit(user_id, station_name=None, station_id=None):
             'beep': 'error',
             'malfunction': True,
             'show_popup': True,
-            'popup_message': 'Exit blocked - suspicious travel time. Reported to operator.',
+            'popup_message': f'Exit blocked - suspicious travel time ({reason_txt}). Reported to operator.',
             'travel_time': {
-                'base_seconds': base,
-                'allowed_seconds': allowed,
-                'elapsed_seconds': round(elapsed, 2) if elapsed is not None else None
+                'min_seconds': min_s,
+                'max_seconds': max_s,
+                'elapsed_seconds': round(elapsed, 2) if elapsed is not None else None,
+                'reason': time_check.get('reason')
             }
         }
+
+    if anomaly_override:
+        db.add_log('INFO', f"ANOMALY OVERRIDE USED: {user['name']} travel={active.get('id')} report={anomaly_override.get('id')} by={anomaly_override.get('resolved_by')}")
+
 
     if bal < fare:
         db.add_log('WARN', f"FARE FAIL: {user['name']} fare={fare} bal={bal}")
@@ -382,6 +509,8 @@ def do_exit(user_id, station_name=None, station_id=None):
             'user_name': user['name'],
             'balance': bal,
             'fare': fare,
+            'original_fare': original_fare,
+            'discount_amount': discount_amount,
             'from': from_name,
             'to': station_name,
             'gate_open': False,
@@ -389,20 +518,44 @@ def do_exit(user_id, station_name=None, station_id=None):
             'beep': 'error'
         }
 
-    debit_res = wallet_debit(user_id, fare, f'Ticket {from_name} -> {station_name}')
+    fare_desc = f'Ticket {from_name} -> {station_name}'
+    if concession_applied:
+        fare_desc += f' (Concession {concession_category} {int(discount_percent)}%: Rs.{original_fare:.0f} - Rs.{discount_amount:.0f} = Rs.{fare:.0f})'
+    tx_meta = {
+        'original_fare': original_fare,
+        'discount_percent': discount_percent,
+        'discount_amount': discount_amount,
+        'final_fare': fare,
+        'concession_applied': concession_applied,
+        'concession_category': concession_category,
+        'concession_id': concession_id,
+        'from_station': from_name,
+        'to_station': station_name,
+    }
+    debit_res = wallet_debit(user_id, fare, fare_desc, meta=tx_meta)
     if not debit_res['success']:
+        reason = debit_res.get('message') or 'Insufficient Balance'
+        db.add_log('WARN', f"EXIT DENIED (WALLET): {user['name']} bal={bal} fare={fare} reason={reason}")
+        db.record_denial(user_id, 'Insufficient Balance', f'Exit denied - {reason}. Balance Rs.{bal:.2f}, fare Rs.{fare:.2f}. Please recharge.')
         return {
             'status': 'denied',
-            'reason': debit_res['message'],
+            'reason': reason,
             'user_name': user['name'],
             'balance': bal,
             'gate_open': False,
             'led': 'red',
-            'beep': 'error'
+            'beep': 'error',
+            'show_popup': True,
+            'popup_message': f'Exit denied: {reason}. Please recharge wallet.'
         }
 
-    db.complete_travel(active['id'], station_name, station_id, fare)
-    db.add_log('INFO', f"EXIT: {user['name']} {from_name}->{station_name} Fare Rs.{int(fare)}")
+    db.complete_travel(active['id'], station_name, station_id, fare, fare_meta=tx_meta)
+    if anomaly_override:
+        try:
+            db.mark_travel_anomaly_override_used(user_id, anomaly_override.get('id'))
+        except Exception:
+            pass
+    db.add_log('INFO', f"EXIT: {user['name']} {from_name}->{station_name} Fare Rs.{fare:.0f} (orig Rs.{original_fare:.0f} disc Rs.{discount_amount:.0f})")
 
     new_bal = debit_res['new_balance']
     return {
@@ -414,6 +567,11 @@ def do_exit(user_id, station_name=None, station_id=None):
         'from': from_name,
         'to': station_name,
         'fare': fare,
+        'original_fare': original_fare,
+        'discount_amount': discount_amount,
+        'discount_percent': discount_percent,
+        'concession_applied': concession_applied,
+        'concession_category': concession_category,
         'gate_open': True,
         'led': 'green',
         'beep': 'success'

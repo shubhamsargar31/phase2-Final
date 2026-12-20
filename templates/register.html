@@ -50,17 +50,17 @@
 
             <form method="POST" class="space-y-4">
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Full Name</label>
-                    <input type="text" name="name" required placeholder="Full Name"
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">{{ t.full_name }}</label>
+                    <input type="text" name="name" required placeholder="{{ t.full_name }}"
                         class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800">
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Email</label>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">{{ t.email }}</label>
                         <input type="email" name="email" id="email-input" required placeholder="name@example.com"
                             pattern="[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
-                            title="Enter a valid email address, e.g. name@example.com"
+                            title="{{ t.email_invalid }}"
                             class="w-full px-3 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800 text-sm">
                         <p id="email-error" class="hidden mt-1.5 text-xs font-semibold text-red-600"></p>
                     </div>
@@ -84,10 +84,10 @@
 
 
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Mobile Number</label>
-                    <input type="tel" name="mobile" id="mobile-input" required placeholder="98XXXXXXXX"
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">{{ t.mobile_number }}</label>
+                    <input type="tel" name="mobile" id="mobile-input" required placeholder="9XXXXXXXXX"
                         inputmode="numeric" maxlength="10" pattern="[6-9][0-9]{9}"
-                        title="Enter a 10 digit mobile number starting with 6, 7, 8 or 9"
+                        title="{{ t.mobile_invalid }}"
                         class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 outline-none transition text-slate-800">
                     <p id="mobile-error" class="hidden mt-1.5 text-xs font-semibold text-red-600"></p>
                     <p class="mt-1.5 text-xs text-slate-400">{{ t.mobile_hint }}</p>
@@ -96,7 +96,14 @@
                 <input type="hidden" id="fingerprint_enabled_value" name="fingerprint_enabled" value="true">
 
                 <div id="fingerprint-block">
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5" >{{ t.fingerprint }} <span id="fingerprint-required-mark" class="text-red-500">*</span></label>
+                    <div class="flex items-center justify-between gap-3 mb-2">
+                        <label class="block text-sm font-semibold text-slate-700">{{ t.fingerprint }} <span id="fingerprint-required-mark" class="text-red-500">*</span></label>
+                        <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer select-none">
+                            <input id="fingerprint_enabled" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-400" checked>
+                            <span>{{ t.fingerprint }}</span>
+                        </label>
+                    </div>
+                    <p id="fingerprint-optional-note" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">Fingerprint registration disabled. You can register without fingerprint.</p>
                     <div id="fingerprint-section" class="space-y-3">
                         <button type="button" id="add-fingerprint-btn"
                             class="w-full py-3.5 rounded-xl border-2 border-dashed border-cyan-300 hover:border-cyan-500 text-cyan-700 hover:text-cyan-800 font-semibold transition flex items-center justify-center gap-2 bg-cyan-50 hover:bg-cyan-100 shadow-sm hover:shadow-md">
@@ -124,11 +131,11 @@
                         <label class="block text-sm font-semibold text-slate-700">{{ t.face_camera }} <span id="face-required-mark" class="text-red-500">*</span></label>
                         <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer select-none">
                             <input id="face_enabled" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-violet-600 focus:ring-violet-400" checked>
-                            <span>Require face</span>
+                            <span>{{ t.face }}</span>
                         </label>
                     </div>
                     <input type="hidden" id="face_enabled_value" name="face_enabled" value="true">
-                    <p id="face-optional-note" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">Face registration disabled. You can register without face.</p>
+                    <p id="face-optional-note" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">{{ t.face_registration_disabled }}</p>
                     <div id="face-section" class="space-y-3">
                         <button type="button" id="add-face-btn"
                             class="w-full py-3.5 rounded-xl border-2 border-dashed border-violet-300 hover:border-violet-500 text-violet-700 hover:text-violet-800 font-semibold transition flex items-center justify-center gap-2 bg-violet-50 hover:bg-violet-100 shadow-sm hover:shadow-md">
@@ -145,17 +152,17 @@
                                 <canvas id="face-preview-overlay" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
                                 <div id="face-preview-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300 p-4 text-center">
                                     <svg class="w-10 h-10 mb-2 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-                                    <div class="text-sm font-semibold">Waiting for ENTRY ESP32-CAM live preview...</div>
+                                    <div class="text-sm font-semibold">{{ t.waiting_camera }}</div>
                                     <div class="text-xs text-slate-400 mt-1">Make sure camera is powered, on WiFi, and registered</div>
                                 </div>
-                                <div id="face-preview-badge" class="absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-red-600 text-white shadow">NOT READY</div>
+                                <div id="face-preview-badge" class="absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-red-600 text-white shadow">{{ t.not_ready }}</div>
                             </div>
-                            <p id="face-preview-msg" class="mt-2 text-xs font-semibold text-red-600">Waiting for face position validation...</p>
+                            <p id="face-preview-msg" class="mt-2 text-xs font-semibold text-red-600">{{ t.waiting_face }}</p>
                             <p id="face-timer" class="text-xs mt-1 font-semibold text-slate-600"></p>
                             <p id="face-camera-url" class="text-[11px] mt-1 text-slate-500"></p>
                             <div class="mt-2 flex gap-2 items-center">
-                                <input id="face-camera-ip" type="text" placeholder="ESP32-CAM IP (e.g. 10.41.141.50)" class="flex-1 px-2 py-1.5 text-xs border border-slate-300 rounded-lg" />
-                                <button type="button" id="face-camera-use-ip" class="px-3 py-1.5 text-xs rounded-lg bg-slate-700 text-white font-semibold">Use IP</button>
+                                <input id="face-camera-ip" type="text" placeholder="ESP32-CAM IP" class="flex-1 px-2 py-1.5 text-xs border border-slate-300 rounded-lg" />
+                                <button type="button" id="face-camera-use-ip" class="px-3 py-1.5 text-xs rounded-lg bg-slate-700 text-white font-semibold">{{ t.use_ip }}</button>
                             </div>
                         </div>
 
@@ -207,6 +214,16 @@
                 let fingerprintEnrollmentToken = null;
                 let faceEnrollmentToken = null;
                 let faceAdded = false;
+                // Face preview/capture state (declared early to avoid TDZ in toggle handlers)
+                let facePreviewTimer = null;
+                let faceStreamReady = false;
+                let faceCameraConfig = {stream_url: null, capture_url: null, device_id: null, ip_address: null};
+                const DEFAULT_FACE_CAM_IP = '10.41.141.231';
+                let faceEnrollActive = false;
+                let faceStableSince = null;
+                let faceLastFrameB64 = null;
+                let faceAutoCaptureInProgress = false;
+                const FACE_STABLE_MS = 2000;
 
                 function fingerprintRequired() {
                     return !fingerprintEnabledInput || fingerprintEnabledInput.checked;
@@ -264,8 +281,8 @@
                         if (faceStatus) faceStatus.classList.add('hidden');
                         const badge = document.getElementById('face-preview-badge');
                         const msg = document.getElementById('face-preview-msg');
-                        if (badge) { badge.textContent = 'OPTIONAL'; badge.className = 'absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-500 text-white shadow'; }
-                        if (msg) { msg.textContent = 'Face registration is optional (disabled).'; msg.className = 'mt-2 text-xs font-semibold text-slate-600'; }
+                        if (badge) { badge.textContent = '{{ t.optional }}'; badge.className = 'absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-500 text-white shadow'; }
+                        if (msg) { msg.textContent = '{{ t.face_hint }}'; msg.className = 'mt-2 text-xs font-semibold text-slate-600'; }
                     } else {
                         startFacePreviewPolling();
                     }
@@ -301,7 +318,7 @@
                     console.log('Starting hardware enrollment for email:', email);
                     
                     if (!email) {
-                        alert('Please enter your email address first');
+                        alert('{{ t.otp_enter_email }}');
                         return;
                     }
                     
@@ -342,8 +359,8 @@
                                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                                     </svg>
                                     <div>
-                                        <span class="text-sm font-medium text-amber-700">Place finger on sensor</span>
-                                        <span class="text-xs text-amber-600 block">Waiting for ESP8266...</span>
+                                        <span class="text-sm font-medium text-amber-700">{{ t.place_finger_sensor }}</span>
+                                        <span class="text-xs text-amber-600 block">{{ t.waiting_device }}</span>
                                     </div>
                                 </div>
                             `;
@@ -360,8 +377,8 @@
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
                                     </svg>
                                     <div>
-                                        <span class="text-sm font-bold text-green-700">Account Found</span>
-                                        <span class="text-xs text-green-600 block">Redirecting to dashboard...</span>
+                                        <span class="text-sm font-bold text-green-700">{{ t.account_found }}</span>
+                                        <span class="text-xs text-green-600 block">{{ t.redirecting_dashboard }}</span>
                                     </div>
                                 </div>
                             `;
@@ -383,19 +400,19 @@
                         console.error('DEBUG: Enrollment error:', error);
                         console.error('DEBUG: Error details:', error.message);
                         // Show specific error based on error type
-                        let errorMessage = 'Hardware not responding. Please check ESP8266 connection.';
+                        let errorMessage = '{{ t.device_no_response }}';
                         if (error.message.includes('Failed to fetch')) {
-                            errorMessage = 'Backend server not reachable. Please check if Flask is running.';
+                            errorMessage = '{{ t.otp_network_error }}';
                         } else if (error.message.includes('Email is required')) {
                             errorMessage = 'Email is required for fingerprint registration.';
                         } else if (error.message.includes('Invalid email format')) {
-                            errorMessage = 'Invalid email format. Please enter a valid email.';
+                            errorMessage = '{{ t.email_invalid }}';
                         } else if (error.message.includes('already has a registered fingerprint') || error.message.includes('Fingerprint already exists')) {
-                            errorMessage = 'Fingerprint already exists - Please try with a new user or contact admin to reset';
+                            errorMessage = '{{ t.fingerprint_exists }}';
                         } else if (error.message.includes('already registered to another user')) {
-                            errorMessage = 'This fingerprint is already registered to another user. Please use a different fingerprint.';
+                            errorMessage = '{{ t.fingerprint_already_registered }}';
                         } else if (error.message.includes('Pending enrollment already in progress')) {
-                            errorMessage = 'Another enrollment is already in progress. Please wait.';
+                            errorMessage = '{{ t.try_again }}';
                         }
                         
                         fingerprintStatus.innerHTML = `
@@ -404,7 +421,7 @@
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                                 </svg>
                                 <div>
-                                    <span class="text-sm font-bold text-red-700">Enrollment Failed</span>
+                                    <span class="text-sm font-bold text-red-700">{{ t.enrollment_failed }}</span>
                                     <span class="text-xs text-red-600 block">${errorMessage}</span>
                                 </div>
                             </div>
@@ -449,7 +466,7 @@
                                 const resultUrl = fingerprintEnrollmentToken
                                     ? '/api/hardware/get_enrollment_result?enrollment_token=' + encodeURIComponent(fingerprintEnrollmentToken)
                                     : '/api/hardware/get_enrollment_result';
-                                const completeResponse = await fetch(resultUrl, {
+                                let completeResponse = await fetch(resultUrl, {
                                     method: 'GET',
                                     headers: {
                                         'Content-Type': 'application/json',
@@ -457,8 +474,24 @@
                                     }
                                 });
                                 
-                                const completeData = await completeResponse.json();
+                                let completeData = await completeResponse.json();
                                 console.log('Enrollment result:', completeData);
+
+                                // Fallback: tokenized result lookup can miss in edge cases; try legacy latest result.
+                                if (completeData.status === 'pending' && fingerprintEnrollmentToken) {
+                                    try {
+                                        const fallbackResp = await fetch('/api/hardware/get_enrollment_result', {
+                                            method: 'GET',
+                                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+                                        });
+                                        const fallbackData = await fallbackResp.json();
+                                        if (fallbackData && (fallbackData.success === true || fallbackData.status === 'success')) {
+                                            completeData = fallbackData;
+                                        }
+                                    } catch (e) {
+                                        console.warn('Enrollment result fallback failed:', e);
+                                    }
+                                }
 
                                 if (completeData.status === 'pending') {
                                     attempts++;
@@ -496,8 +529,8 @@
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                                             </svg>
                                             <div>
-                                                <span class="text-sm font-bold text-orange-700">Fingerprint Already Exists</span>
-                                                <span class="text-xs text-orange-600 block">This fingerprint is already registered</span>
+                                                <span class="text-sm font-bold text-orange-700">{{ t.fingerprint_exists }}</span>
+                                                <span class="text-xs text-orange-600 block">{{ t.fingerprint_already_registered }}</span>
                                             </div>
                                         </div>
                                     `;
@@ -515,8 +548,8 @@
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                                             </svg>
                                             <div>
-                                                <span class="text-sm font-bold text-red-700">Registration Failed</span>
-                                                <span class="text-xs text-red-600 block">${completeData.message || 'Please try again'}</span>
+                                                <span class="text-sm font-bold text-red-700">{{ t.registration_failed }}</span>
+                                                <span class="text-xs text-red-600 block">${completeData.message || '{{ t.try_again }}'}</span>
                                             </div>
                                         </div>
                                     `;
@@ -544,8 +577,8 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                             </svg>
                             <div>
-                                <span class="text-sm font-bold text-red-700">Enrollment Timeout</span>
-                                <span class="text-xs text-red-600 block">ESP8266 did not respond. Please check hardware connection.</span>
+                                <span class="text-sm font-bold text-red-700">{{ t.enrollment_timeout }}</span>
+                                <span class="text-xs text-red-600 block">{{ t.device_no_response }}</span>
                             </div>
                         </div>
                     `;
@@ -557,15 +590,6 @@
                 }
 
                 // ---------------- FACE ENROLLMENT (LIVE ESP32-CAM + REAL DETECTION) ----------------
-                let facePreviewTimer = null;
-                let faceStreamReady = false;
-                let faceCameraConfig = {stream_url: null, capture_url: null, device_id: null, ip_address: null};
-                const DEFAULT_FACE_CAM_IP = '10.41.141.231';
-                let faceEnrollActive = false;
-                let faceStableSince = null;
-                let faceLastFrameB64 = null;
-                let faceAutoCaptureInProgress = false;
-                const FACE_STABLE_MS = 2000;
 
                 function stopFacePreviewPolling() { if (facePreviewTimer) { clearInterval(facePreviewTimer); facePreviewTimer = null; } }
 
@@ -581,9 +605,9 @@
                             faceCameraConfig = {ready:true, ip_address:DEFAULT_FACE_CAM_IP, stream_url:'http://'+DEFAULT_FACE_CAM_IP+'/stream', capture_url:'http://'+DEFAULT_FACE_CAM_IP+'/capture', device_id:'ESP32CAM-ENTRY-DEFAULT'};
                         }
                         const urlText = document.getElementById('face-camera-url');
-                        if (urlText) urlText.textContent = faceCameraConfig.ready ? ('Camera: ' + (faceCameraConfig.ip_address || '') + ' (auto)') : 'Camera not detected. Manual IP field is available below.';
+                        if (urlText) urlText.textContent = faceCameraConfig.ready ? ('{{ t.camera_verification_enabled }}: ' + (faceCameraConfig.ip_address || '')) : '{{ t.waiting_camera }}';
                         const badge = document.getElementById('face-preview-badge');
-                        if (badge) { badge.textContent = faceCameraConfig.ready ? 'LIVE READY' : 'WAITING CAM'; badge.className = 'text-[10px] px-2 py-1 rounded-full ' + (faceCameraConfig.ready ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-700'); }
+                        if (badge) { badge.textContent = faceCameraConfig.ready ? 'LIVE' : '...'; badge.className = 'text-[10px] px-2 py-1 rounded-full ' + (faceCameraConfig.ready ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-700'); }
                         const ipInp = document.getElementById('face-camera-ip'); if (ipInp && !ipInp.value && faceCameraConfig.ip_address) ipInp.value = faceCameraConfig.ip_address;
                         return faceCameraConfig;
                     } catch (e) {
@@ -647,10 +671,10 @@
                     if (timer) {
                         if (faceStableSince && ok && faceEnrollActive) {
                             const sec = Math.max(0, ((FACE_STABLE_MS - (Date.now() - faceStableSince))/1000)).toFixed(1);
-                            timer.textContent = 'Hold still: ' + sec + 's (auto-capture after 2s)';
+                            timer.textContent = sec + 's';
                             timer.className = 'text-xs mt-1 font-bold text-green-700';
                         } else if (faceEnrollActive) {
-                            timer.textContent = 'Waiting for one clear centered face...';
+                            timer.textContent = '{{ t.waiting_face }}';
                             timer.className = 'text-xs mt-1 font-semibold text-slate-600';
                         } else {
                             timer.textContent = '';
@@ -664,7 +688,7 @@
                     if (faceCameraConfig.device_id) params.set('device_id', faceCameraConfig.device_id);
                     const res = await fetch('/api/face/live_frame?' + params.toString());
                     const data = await res.json();
-                    if (data.status !== 'success' || !data.image_base64) throw new Error(data.message || 'No frame from camera');
+                    if (data.status !== 'success' || !data.image_base64) throw new Error(data.message || '{{ t.waiting_camera }}');
                     return data.image_base64;
                 }
 
@@ -682,7 +706,7 @@
                     stopFacePreviewPolling();
                     setFacePreview(true, 'Face stable for 2 seconds. Capturing and saving...', faceLastFrameB64, {ok:true, box:null, frame_width:0, frame_height:0});
                     const timer = document.getElementById('face-timer');
-                    if (timer) { timer.textContent = 'Capturing high-quality face frame...'; timer.className = 'text-xs mt-1 font-bold text-green-700'; }
+                    if (timer) { timer.textContent = '{{ t.payment_processing }}...'; timer.className = 'text-xs mt-1 font-bold text-green-700'; }
 
                     // Use 1 best stable frame (smaller payload = more reliable on local WiFi)
                     let captureFrame = faceLastFrameB64;
@@ -715,23 +739,23 @@
                             } catch(e) { stored = false; }
                             if (!stored) {
                                 faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
-                                setFacePreview(false, 'Captured but DB save not confirmed. Please retry.', faceLastFrameB64, null);
-                                faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face not saved to DB</span><span class="text-xs text-red-600 block">Server did not confirm DB save. Restart Flask server and retry.</span></div></div>';
+                                setFacePreview(false, '{{ t.face_not_saved_db_msg }}', faceLastFrameB64, null);
+                                faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">{{ t.face_not_saved_db }}</span><span class="text-xs text-red-600 block">{{ t.face_not_saved_db_msg }}</span></div></div>';
                                 faceStatus.classList.remove('hidden');
                                 startFacePreviewPolling();
                                 return;
                             }
                             faceEnrollActive = false; faceAdded = true; faceAddedInput.value = 'true'; faceEnrollmentToken = null;
                             addFaceBtn.classList.add('hidden');
-                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-green-50 border border-green-200"><div><span class="text-sm font-bold text-green-700">Face Registered Successfully</span><span class="text-xs text-green-600 block">' + (data.message || 'Face saved to central database.') + '</span></div></div>';
+                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-green-50 border border-green-200"><div><span class="text-sm font-bold text-green-700">{{ t.face_registered_success }}</span><span class="text-xs text-green-600 block">' + (data.message || 'Face saved to central database.') + '</span></div></div>';
                             faceStatus.classList.remove('hidden');
                             setFacePreview(true, 'Face registered and saved to database.', faceLastFrameB64, null);
-                            if (timer) { timer.textContent = 'Completed'; timer.className='text-xs mt-1 font-bold text-green-700'; }
+                            if (timer) { timer.textContent = '{{ t.face_registered_success }}'; timer.className='text-xs mt-1 font-bold text-green-700'; }
                             updateCreateAccountState();
                         } else {
                             faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
                             setFacePreview(false, data.message || 'Face capture failed. Hold still and try again.', faceLastFrameB64, null);
-                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face not accepted</span><span class="text-xs text-red-600 block">' + (data.message || 'Try again.') + '</span></div></div>';
+                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">{{ t.face_not_accepted }}</span><span class="text-xs text-red-600 block">' + (data.message || '{{ t.try_again }}') + '</span></div></div>';
                             faceStatus.classList.remove('hidden');
                             startFacePreviewPolling();
                         }
@@ -739,7 +763,7 @@
                         faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
                         const em = (e && e.name === 'AbortError') ? 'Server timeout while saving face. Check Flask server.' : ((e && e.message) ? e.message : 'Network/server error while saving face.');
                         setFacePreview(false, 'Save failed: ' + em, faceLastFrameB64, null);
-                        faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face not saved</span><span class="text-xs text-red-600 block">' + em + '. Open this page from Flask server URL (http://10.11.61.37:5000), not local file. Also restart Flask after code update.</span></div></div>';
+                        faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">{{ t.face_not_saved }}</span><span class="text-xs text-red-600 block">' + em + '. {{ t.check_server_camera }}</span></div></div>';
                         faceStatus.classList.remove('hidden');
                         startFacePreviewPolling();
                     }
@@ -765,7 +789,7 @@
                         setFacePreview(false, em, null, null);
                         const timer = document.getElementById('face-timer');
                         if (timer) {
-                            timer.textContent = em.includes('Cannot reach camera') ? 'Camera not reachable. Check ESP32-CAM power/WiFi/IP.' : 'Preview error. Check server/camera.';
+                            timer.textContent = em.includes('Cannot reach camera') ? '{{ t.check_server_camera }}' : 'Preview error. {{ t.check_server_camera }}';
                             timer.className='text-xs mt-1 font-semibold text-red-700';
                         }
                     }
@@ -781,9 +805,9 @@
 
                 async function startFaceEnrollment() {
                     const email = document.getElementById('email-input').value;
-                    if (!email) { alert('Please enter your email address first'); return; }
+                    if (!email) { alert('{{ t.otp_enter_email }}'); return; }
                     addFaceBtn.disabled = true;
-                    addFaceBtn.innerHTML = '<svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg> Starting live camera...';
+                    addFaceBtn.innerHTML = '<svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg> {{ t.waiting_camera }}';
                     try {
                         const cfg = await loadFaceCameraConfig();
                         if (!cfg.ready) {
@@ -805,7 +829,7 @@
                             throw new Error(data.message || 'Failed to start face enrollment');
                         }
                     } catch (error) {
-                        faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face Enrollment Failed</span><span class="text-xs text-red-600 block">' + (error.message || 'Check server/camera.') + '</span></div></div>';
+                        faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face {{ t.enrollment_failed }}</span><span class="text-xs text-red-600 block">' + (error.message || '{{ t.check_server_camera }}') + '</span></div></div>';
                         faceStatus.classList.remove('hidden');
                         addFaceBtn.classList.remove('hidden'); addFaceBtn.disabled = false; addFaceBtn.innerHTML = '+ {{ t.register_face }} (Live Auto Capture)';
                     }
@@ -819,12 +843,12 @@
                 if (useIpBtn) {
                     useIpBtn.addEventListener('click', async function() {
                         const ip = (document.getElementById('face-camera-ip')?.value || '').trim();
-                        if (!ip) { alert('Enter ESP32-CAM IP first (from Serial Monitor).'); return; }
+                        if (!ip) { alert('ESP32-CAM IP'); return; }
                         faceCameraConfig = {ready:true, ip_address: ip, stream_url: 'http://' + ip + '/stream', capture_url: 'http://' + ip + '/capture', device_id: 'ESP32CAM-ENTRY-MANUAL'};
                         localStorage.setItem('face_cam_ip', ip);
                         try { await fetch('/api/face/camera_ip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ip_address: ip})}); } catch(e) {}
                         const urlText = document.getElementById('face-camera-url');
-                        if (urlText) urlText.textContent = 'Camera set manually: ' + ip;
+                        if (urlText) urlText.textContent = '{{ t.use_ip }}: ' + ip;
                         setFacePreview(false, 'Manual camera IP set. Loading live preview...', null, null);
                         try { const b64 = await fetchLiveFrame(); faceLastFrameB64=b64; const analysis = await analyzeLiveFrame(b64); setFacePreview(!!analysis.ok,(analysis.message||'Live preview'),b64,analysis); } catch(e) { setFacePreview(false, (e&&e.message)?e.message:'Cannot read camera frame', null, null); }
                     });
@@ -849,16 +873,16 @@
                         faceLastFrameB64 = b64;
                         const analysis = await analyzeLiveFrame(b64);
                         // show preview but do not auto-capture unless enrollment active
-                        setFacePreview(!!analysis.ok, (analysis.message || 'Live camera preview') + ' (Click {{ t.register_face }} to auto-capture)', b64, analysis);
+                        setFacePreview(!!analysis.ok, (analysis.message || '{{ t.live_camera_active }}'), b64, analysis);
                         const urlText = document.getElementById('face-camera-url');
-                        if (urlText && faceCameraConfig && faceCameraConfig.ip_address) urlText.textContent = 'Camera: ' + faceCameraConfig.ip_address + ' (live)';
+                        if (urlText && faceCameraConfig && faceCameraConfig.ip_address) urlText.textContent = '{{ t.camera_verification_enabled }}: ' + faceCameraConfig.ip_address;
                     } catch (e) {
                         // show camera issue in preview area for visibility
                         const msg = (e && e.message) ? e.message : 'Cannot read live camera frame.';
                         const m = document.getElementById('face-preview-msg');
                         if (m && !faceEnrollActive) { m.textContent = msg; m.className = 'mt-2 text-xs font-semibold text-red-600'; }
                         const timer = document.getElementById('face-timer');
-                        if (timer && !faceEnrollActive) { timer.textContent = 'Auto camera config active. If IP changed, enter new IP and click Use IP.'; timer.className='text-xs mt-1 font-semibold text-slate-600'; }
+                        if (timer && !faceEnrollActive) { timer.textContent = '{{ t.use_ip }}'; timer.className='text-xs mt-1 font-semibold text-slate-600'; }
                     }
                 }, 1500);
 
@@ -887,7 +911,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
                             </svg>
                             <div>
-                                <span class="text-sm font-medium text-blue-700">Fingerprint enrolled </span>
+                                <span class="text-sm font-medium text-blue-700">{{ t.fingerprint_enrolled_ok }} </span>
                                 <span class="text-xs text-blue-600 block">ID: ${fingerprintId} - REGISTER SUCCESSFULLY</span>
                             </div>
                         </div>
@@ -924,7 +948,7 @@
             const v = (emailInput.value || '').trim();
             if (!v) { showFieldError(emailError, 'Email is required.'); return false; }
             if (!EMAIL_RE.test(v) || v.length > 254) {
-                showFieldError(emailError, 'Enter a valid email address (e.g. name@example.com).');
+                showFieldError(emailError, '{{ t.email_invalid }}');
                 return false;
             }
             clearFieldError(emailError);
@@ -995,7 +1019,7 @@
 
             // Show loading state
             sendOtpBtn.disabled = true;
-            sendOtpBtn.textContent = 'Sending...';
+            sendOtpBtn.textContent = '{{ t.otp_sending }}';
 
             try {
                 const response = await fetch('/send-otp', {
@@ -1011,7 +1035,7 @@
                 try {
                     data = await response.json();
                 } catch (parseError) {
-                    setOtpStatus('Server error (HTTP ' + response.status + '). Please try again.', 'error');
+                    setOtpStatus('{{ t.otp_send_failed }} (HTTP ' + response.status + ')', 'error');
                     sendOtpBtn.textContent = sendOtpLabel;
                     sendOtpBtn.disabled = false;
                     return;
@@ -1020,17 +1044,17 @@
                 if (data.success) {
                     otpInputContainer.classList.remove('hidden');
                     otpInputContainer.querySelector('input').focus();
-                    sendOtpBtn.textContent = 'Resend OTP';
+                    sendOtpBtn.textContent = '{{ t.resend_otp }}';
 
                     if (data.demo_otp) {
                         setOtpStatus('Demo OTP: ' + data.demo_otp, 'info');
                         document.getElementById('otp-input').value = data.demo_otp;
                     } else {
-                        setOtpStatus(data.message || 'OTP sent. Please check your inbox.', 'success');
+                        setOtpStatus(data.message || '{{ t.otp_sent }}', 'success');
                         document.getElementById('otp-input').value = '';
                     }
                 } else if (data.user_exists) {
-                    setOtpStatus('Email already registered. Please login instead.', 'error');
+                    setOtpStatus('{{ t.err_email_exists }}', 'error');
                     sendOtpBtn.textContent = sendOtpLabel;
                     sendOtpBtn.disabled = false;
                 } else {
