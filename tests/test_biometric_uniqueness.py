@@ -15,6 +15,10 @@ def template(value):
     return base64.b64encode(bytes([value]) * 96).decode('ascii')
 
 
+def captured_jpeg():
+    return base64.b64encode(b'\xff\xd8\xff' + (b'\x00' * 2048)).decode('ascii')
+
+
 def enroll_request(client, email):
     resp = client.post('/api/hardware/enroll_request', json={'email': email})
     assert resp.status_code == 200, resp.get_data(as_text=True)
@@ -234,7 +238,10 @@ def test_tokenized_face_capture_uses_own_session(client, db, monkeypatch):
     capture = client.post('/api/face/enroll_capture', json={
         'email': 'face-token@example.com',
         'enrollment_token': token,
-        'image_base64': 'fake-frame',
+        'image_base64': captured_jpeg(),
+        'biometric_consent': True,
+        'name': 'Payment Tester',
+        'mobile': '9876543210',
     })
     assert capture.status_code == 200
     assert capture.get_json()['token'] == token
@@ -262,10 +269,137 @@ def test_face_conflict_is_returned_as_professional_error(client, db, monkeypatch
     capture = client.post('/api/face/enroll_capture', json={
         'email': 'face-conflict@example.com',
         'enrollment_token': token,
-        'image_base64': 'fake-frame',
+        'image_base64': captured_jpeg(),
+        'biometric_consent': True,
+        'name': 'Face Conflict',
+        'mobile': '9876543211',
     })
     assert capture.status_code == 400
     assert 'another user' in capture.get_json()['message']
 
     result = client.get('/api/face/enroll_result', query_string={'enrollment_token': token})
     assert result.get_json()['conflict'] is True
+
+
+def test_face_auto_capture_requires_consent_and_details(client, db):
+    resp = client.post('/api/face/enroll_request', json={'email': 'consent@example.com'})
+    token = resp.get_json()['enrollment_token']
+    capture = client.post('/api/face/enroll_capture', json={
+        'email': 'consent@example.com',
+        'enrollment_token': token,
+        'image_base64': captured_jpeg(),
+        'biometric_consent': False,
+        'name': 'Consent Test',
+        'mobile': '9876543213',
+    })
+    assert capture.status_code == 400
+    assert 'consent' in capture.get_json()['message'].lower()
+
+
+def test_face_capture_missing_session_is_rejected(client, db):
+    response = client.post('/api/face/enroll_capture', json={
+        'email': 'missing-session@example.com',
+        'image_base64': captured_jpeg(),
+        'biometric_consent': True,
+        'name': 'Missing Session',
+        'mobile': '9876543214',
+    })
+    assert response.status_code == 400
+    assert 'No active enrollment' in response.get_json()['message']
+
+
+def test_face_capture_invalid_session_is_rejected(client, db):
+    response = client.post('/api/face/enroll_capture', json={
+        'email': 'invalid-session@example.com',
+        'enrollment_token': 'bad!',
+        'image_base64': captured_jpeg(),
+        'biometric_consent': True,
+        'name': 'Invalid Session',
+        'mobile': '9876543215',
+    })
+    assert response.status_code == 400
+    assert 'expired or invalid' in response.get_json()['message'].lower()
+
+
+def test_face_capture_expired_session_is_rejected(client, db, monkeypatch):
+    import app as app_module
+    import time
+
+    resp = client.post('/api/face/enroll_request', json={'email': 'expired-session@example.com'})
+    token = resp.get_json()['enrollment_token']
+    session = app_module._read_enroll_session('face', token)
+    session['timestamp'] = time.time() - app_module.ENROLL_SESSION_TIMEOUT - 1
+    app_module._write_enroll_session('face', token, session)
+
+    response = client.post('/api/face/enroll_capture', json={
+        'email': 'expired-session@example.com',
+        'enrollment_token': token,
+        'image_base64': captured_jpeg(),
+        'biometric_consent': True,
+        'name': 'Expired Session',
+        'mobile': '9876543216',
+    })
+    assert response.status_code == 400
+    assert 'expired' in response.get_json()['message'].lower()
+
+
+def test_repeated_face_capture_returns_existing_success(client, db, monkeypatch):
+    monkeypatch.setattr(
+        face_service,
+        'analyze_face_frame',
+        lambda image, provider='auto': {'ok': True, 'message': 'Face detected'},
+    )
+
+    def enroll_images(user_id, images, device_id=None, provider='auto'):
+        return {
+            'success': db.enroll_face(
+                user_id,
+                [0.1] * 128,
+                samples=1,
+                device_id=device_id,
+                encoding_format='opencv_sface',
+            ),
+            'samples': 1,
+            'provider': 'test',
+        }
+
+    monkeypatch.setattr(face_service, 'enroll_face_images', enroll_images)
+    resp = client.post('/api/face/enroll_request', json={'email': 'repeat-session@example.com'})
+    token = resp.get_json()['enrollment_token']
+    payload = {
+        'email': 'repeat-session@example.com',
+        'enrollment_token': token,
+        'image_base64': captured_jpeg(),
+        'biometric_consent': True,
+        'name': 'Repeat Session',
+        'mobile': '9876543217',
+    }
+
+    first = client.post('/api/face/enroll_capture', json=payload)
+    second = client.post('/api/face/enroll_capture', json=payload)
+    assert first.status_code == 200
+    assert first.get_json()['success'] is True
+    assert second.status_code == 200
+    assert second.get_json()['success'] is True
+    assert second.get_json()['duplicate'] is True
+
+
+def test_face_session_touch_remains_valid_for_capture(client, db):
+    import app as app_module
+    import time
+
+    resp = client.post('/api/face/enroll_request', json={'email': 'touch-session@example.com'})
+    token = resp.get_json()['enrollment_token']
+    session = app_module._read_enroll_session('face', token)
+    session['timestamp'] = time.time() - 2
+    app_module._write_enroll_session('face', token, session)
+
+    pending, error = app_module._resolve_enroll_session(
+        'face',
+        token=token,
+        email='touch-session@example.com',
+    )
+    assert error is None
+    assert pending['token'] == token
+    refreshed = app_module._read_enroll_session('face', token)
+    assert time.time() - float(refreshed['timestamp']) < 5

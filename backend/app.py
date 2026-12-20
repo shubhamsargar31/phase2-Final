@@ -8,19 +8,23 @@ import threading
 import time
 import csv
 import io
+import base64
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify, flash, send_file
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, flash, send_file, Response, stream_with_context
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_mail import Mail, Message
+import requests
+from requests.auth import HTTPBasicAuth, HTTPDigestAuth
 
 import json_db as db
 import services as svc
 import i18n
 import payment_service
+import camera_service
 
 load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.env'))
 
@@ -29,6 +33,16 @@ TEMPLATE_DIR = os.path.join(BASE_DIR, 'templates')
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
 
 app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
+app.config.setdefault('CAMERA_RUNTIME_CREDENTIALS', {})
+
+
+@app.after_request
+def _face_camera_no_store(response):
+    if request.path in ('/api/face/live_frame', '/api/face/capture', '/api/face/camera_config', '/api/face/camera_status') or request.path == '/register':
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        response.headers['Pragma'] = 'no-cache'
+        response.headers['Expires'] = '0'
+    return response
 
 @app.before_request
 def _set_lang_from_request():
@@ -228,26 +242,38 @@ def _list_enroll_sessions(kind):
 
 
 def _resolve_enroll_session(kind, token=None, email=None):
+    token_error = None
     if token:
         session = _read_enroll_session(kind, token)
-        if not session or not session.get('enrollment_active'):
-            return None, 'Enrollment session expired or invalid. Please click Register again.'
-        if time.time() - float(session.get('timestamp') or 0) > ENROLL_SESSION_TIMEOUT:
-            _delete_enroll_session(kind, token)
-            return None, 'Enrollment session expired. Please click Register again.'
-        if email and (session.get('email') or '').strip().lower() != email.strip().lower():
-            return None, 'Email mismatch for active enrollment.'
-        return session, None
+        if session and session.get('enrollment_active'):
+            if time.time() - float(session.get('timestamp') or 0) > ENROLL_SESSION_TIMEOUT:
+                _delete_enroll_session(kind, token)
+                token_error = 'Enrollment session expired. Please click Register again.'
+            elif email and (session.get('email') or '').strip().lower() != email.strip().lower():
+                return None, 'Email mismatch for active enrollment.'
+            else:
+                session['timestamp'] = time.time()
+                _write_enroll_session(kind, token, session)
+                return session, None
+        else:
+            token_error = 'Enrollment session expired or invalid. Please click Register again.'
+        # Token missing/invalid: fall back to a single active session for this email
+        # (handles stale client token after restart or duplicate tab).
+        if not email:
+            return None, token_error
 
     sessions = _list_enroll_sessions(kind)
     if email:
         sessions = [s for s in sessions
                     if (s.get('email') or '').strip().lower() == email.strip().lower()]
     if not sessions:
-        return None, 'No active enrollment. Please click Register again.'
+        return None, token_error or 'No active enrollment. Please click Register again.'
     if len(sessions) > 1:
         return None, 'Multiple enrollments are pending. Complete one registration at a time.'
-    return sessions[0], None
+    session = sessions[0]
+    session['timestamp'] = time.time()
+    _write_enroll_session(kind, session.get('token'), session)
+    return session, None
 
 
 def _write_enroll_result(kind, token, payload, legacy_path):
@@ -634,6 +660,13 @@ def register():
         face_enabled = request.form.get('face_enabled', 'true') == 'true'
         fingerprint_added = request.form.get('fingerprint_added', 'false')
         fingerprint_id = request.form.get('fingerprint_id', '').strip()
+
+        sim_config = db.get_simulation_config() or {}
+        if bool(sim_config.get('face_only_test_mode')):
+            fingerprint_enabled = False
+            fingerprint_added = 'false'
+            fingerprint_id = ''
+            face_enabled = True
         
         if not all([name, email, mobile]):
             flash(i18n.tr('err_all_fields'), 'error')
@@ -727,7 +760,17 @@ def register():
             if face_enabled and not db.get_face_by_user(existing_user['id']):
                 flash(i18n.tr('err_face_not_registered'), 'error')
                 return render_template('register.html')
-            db.update_user_profile(existing_user['id'], name=name, mobile=mobile)
+            import secrets
+            temp_password = secrets.token_hex(16)
+            if not db.complete_placeholder_registration(
+                existing_user['id'],
+                name=name,
+                mobile=mobile,
+                password=temp_password,
+                fingerprint_id=fingerprint_id if fingerprint_enabled else None,
+            ):
+                flash(i18n.tr('err_reg_failed'), 'error')
+                return render_template('register.html')
 
             if fingerprint_enabled and fingerprint_id:
                 try:
@@ -1069,7 +1112,8 @@ def operator_dashboard():
     if request.method == 'POST':
         entry_id = int(request.form.get('entry_station_id', 1))
         exit_id = int(request.form.get('exit_station_id', 3))
-        db.set_simulation_config(entry_id, exit_id)
+        face_only_test_mode = request.form.get('face_only_test_mode') == 'true'
+        db.set_simulation_config(entry_id, exit_id, face_only_test_mode)
         new_entry = db.get_station_by_id(entry_id)
         new_exit = db.get_station_by_id(exit_id)
         fare = db.get_fare(entry_id, exit_id)
@@ -1468,7 +1512,7 @@ def api_get_enrollment_result():
 
 
 # --------------------------------------------------------------------------
-# REST API - FACE RECOGNITION (ESP32-CAM, server-side)
+# REST API - FACE RECOGNITION (Android IP Webcam, server-side)
 # --------------------------------------------------------------------------
 FACE_ENROLL_FILE = os.path.join(os.path.dirname(__file__), '..', 'database', 'pending_face_enrollment.json')
 FACE_RESULT_FILE = os.path.join(os.path.dirname(__file__), '..', 'database', 'face_enrollment_result.json')
@@ -1515,6 +1559,39 @@ def _write_face_result(data, token=None):
         return
     with open(FACE_RESULT_FILE, 'w') as f:
         json.dump(data, f)
+
+
+def _read_completed_face_result(token):
+    if not _valid_enroll_token(token):
+        return None
+    path = os.path.join(_enroll_session_dir(), 'face_result_%s.json' % token)
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _complete_face_session(token):
+    if not _valid_enroll_token(token):
+        return
+    path = _enroll_session_path('face', token)
+    if not path or not os.path.exists(path):
+        return
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            session = json.load(f)
+        session['enrollment_active'] = False
+        session['completed_at'] = time.time()
+        session['timestamp'] = time.time()
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(session, f)
+        os.replace(tmp, path)
+    except Exception:
+        pass
 
 @app.route('/api/face/enroll_request', methods=['POST'])
 def api_face_enroll_request():
@@ -1599,7 +1676,7 @@ def api_face_enrollment_status():
 
 @app.route('/api/face/enroll_complete', methods=['POST'])
 def api_face_enroll_complete():
-    # ESP32-CAM (entry gate) submits captured face image(s) for enrollment.
+    # Entry Android camera submits captured face image(s) for enrollment.
     data = request.get_json(silent=True) or {}
     if not data and request.form:
         data = request.form.to_dict()
@@ -1617,7 +1694,7 @@ def api_face_enroll_complete():
     user_id = pending.get('user_id')
     email = pending.get('email')
     token = pending.get('token')
-    device_id = data.get('device_id', 'ESP32CAM-ENTRY-01')
+    device_id = data.get('device_id', 'QTICKK-ANDROID-ENTRY-01')
     images = data.get('images') or []
     single = data.get('image_base64') or data.get('image')
     if single and not images:
@@ -1709,7 +1786,7 @@ def api_face_enroll_preview():
 
 @app.route('/api/face/enroll_preview', methods=['POST'])
 def api_face_enroll_preview_post():
-    """ESP32-CAM posts a preview frame + validation result during enrollment."""
+    """Entry Android camera posts a preview frame + validation result during enrollment."""
     data = request.get_json(silent=True) or {}
     image = data.get('image_base64') or data.get('image')
     if not image:
@@ -1736,7 +1813,7 @@ def api_face_enroll_preview_post():
 def _is_face_camera_device(d):
     dtype = str((d or {}).get('type') or (d or {}).get('device_type') or '').upper()
     did = str((d or {}).get('device_id') or '').upper()
-    # Must be an actual camera device (ESP32-CAM / FACE_CAM). Never ESP8266 gate controller.
+    # Must be an actual FACE_CAM device. Never ESP8266 gate controller.
     if 'ESP8266' in did or dtype == 'GATE':
         # allow only explicit FACE_CAM markers
         if 'FACE' in dtype or 'FACE' in did or 'CAM' in dtype and 'ESP32' in did:
@@ -1744,10 +1821,6 @@ def _is_face_camera_device(d):
         return False
     return ('FACE' in dtype) or ('CAM' in dtype) or ('CAM' in did) or ('ESP32' in did)
 
-
-# Hardcoded fallback for development/lab setup (manual field remains as secondary option).
-DEFAULT_FACE_CAM_IP = '10.41.141.231'
-DEFAULT_FACE_CAM_ID = 'ESP32CAM-ENTRY-01'
 
 def _manual_face_camera_config():
     manual_file = os.path.join(os.path.dirname(__file__), '..', 'database', 'face_camera_config.json')
@@ -1758,28 +1831,16 @@ def _manual_face_camera_config():
             ip = (m.get('ip_address') or '').strip()
             if ip:
                 return {
-                    'device_id': m.get('device_id') or 'ESP32CAM-ENTRY-MANUAL',
+                    'device_id': m.get('device_id') or 'QTICKK-ANDROID-ENTRY-01',
                     'type': 'FACE_CAM',
                     'gate_type': (m.get('gate_type') or 'ENTRY').upper(),
                     'ip_address': ip,
-                    'stream_url': m.get('stream_url') or f'http://{ip}/stream',
-                    'capture_url': m.get('capture_url') or f'http://{ip}/capture',
-                    'status_url': m.get('status_url') or f'http://{ip}/status',
+                    'port': m.get('port') or 8080,
+                    'stream_url': m.get('stream_url') or f'http://{ip}:8080/video',
+                    'capture_url': m.get('capture_url') or f'http://{ip}:8080/shot.jpg',
                 }
         except Exception:
             pass
-    # Hardcoded fallback (automatic) - keeps manual field as secondary option.
-    ip = (os.environ.get('FACE_CAM_IP') or DEFAULT_FACE_CAM_IP or '').strip()
-    if ip:
-        return {
-            'device_id': DEFAULT_FACE_CAM_ID,
-            'type': 'FACE_CAM',
-            'gate_type': 'ENTRY',
-            'ip_address': ip,
-            'stream_url': f'http://{ip}/stream',
-            'capture_url': f'http://{ip}/capture',
-            'status_url': f'http://{ip}/status',
-        }
     return None
 
 
@@ -1815,85 +1876,220 @@ def _get_entry_face_camera():
 
 @app.route('/api/face/camera_config', methods=['GET'])
 def api_face_camera_config():
-    """Returns entry camera stream/capture URLs for live registration UI."""
-    device_id = request.args.get('device_id')
+    """Returns same-origin Android camera configuration for the live UI."""
     gate_type = (request.args.get('gate_type') or 'ENTRY').upper()
-    cam = None
-    if device_id and hasattr(db, 'get_device_by_id'):
-        cam = db.get_device_by_id(device_id)
-    if not cam or not _is_face_camera_device(cam):
-        cam = _get_entry_face_camera()
-    ip = (cam or {}).get('ip_address') or (cam or {}).get('ip')
-    # explicit ip override only for manual dev mode
-    req_ip = (request.args.get('ip') or '').strip()
-    if req_ip and req_ip.replace('.', '').isdigit():
-        ip = req_ip
-    manual = _manual_face_camera_config()
-    if not ip and manual:
-        ip = manual.get('ip_address')
-    stream_url = (cam or {}).get('stream_url') or (manual or {}).get('stream_url')
-    capture_url = (cam or {}).get('capture_url') or (manual or {}).get('capture_url')
-    status_url = (cam or {}).get('status_url') or (manual or {}).get('status_url')
-    if ip and not stream_url:
-        stream_url = f'http://{ip}/stream'
-    if ip and not capture_url:
-        capture_url = f'http://{ip}/capture'
-    if ip and not status_url:
-        status_url = f'http://{ip}/status'
+    try:
+        return jsonify(camera_service.public_config(gate_type))
+    except ValueError as exc:
+        return jsonify({'status': 'error', 'message': str(exc)}), 400
+
+
+@app.route('/api/face/camera_status', methods=['GET'])
+def api_face_camera_status():
+    entry = camera_service.public_config('ENTRY')
+    exit_camera = camera_service.public_config('EXIT')
     return jsonify({
         'status': 'success',
-        'gate_type': gate_type,
-        'device_id': (cam or {}).get('device_id') or (manual or {}).get('device_id') or 'ESP32CAM-ENTRY-01',
-        'ip_address': ip,
-        'stream_url': stream_url,
-        'capture_url': capture_url,
-        'status_url': status_url,
-        'ready': bool(capture_url)
+        'entry': entry,
+        'exit': exit_camera,
+        'cooldown_seconds': _FACE_GRANT_COOLDOWN_SECONDS,
     })
+
+
+def _get_runtime_camera_credentials(gate_type):
+    token = session.get('camera_session_token')
+    if not token:
+        return None, None
+    credentials = app.config['CAMERA_RUNTIME_CREDENTIALS'].get(token, {})
+    gate = str(gate_type).upper()
+    return credentials.get(gate, (None, None))[0], credentials.get(gate, (None, None))[1]
+
+
+@app.route('/api/face/camera/connect', methods=['POST'])
+def api_face_camera_connect():
+    data = request.get_json(silent=True) or request.form
+    gate_type = (data.get('gate_type') or 'ENTRY').upper()
+    if gate_type not in ('ENTRY', 'EXIT'):
+        return jsonify({'status': 'error', 'message': 'gate_type must be ENTRY or EXIT.'}), 400
+    username = str(data.get('username') or '').strip()
+    password = str(data.get('password') or '')
+    ip_address = str(data.get('ip_address') or '').strip()
+    port = str(data.get('port') or '8080').strip()
+    if ip_address:
+        if not re.fullmatch(r'(?:\d{1,3}\.){3}\d{1,3}', ip_address):
+            return jsonify({'status': 'error', 'message': 'Invalid camera IP address.'}), 400
+        if any(int(part) > 255 for part in ip_address.split('.')):
+            return jsonify({'status': 'error', 'message': 'Invalid camera IP address.'}), 400
+        os.environ[f'QTICKK_{gate_type}_CAMERA_IP'] = ip_address
+    if port.isdigit() and 1 <= int(port) <= 65535:
+        os.environ[f'QTICKK_{gate_type}_CAMERA_PORT'] = str(int(port))
+    else:
+        return jsonify({'status': 'error', 'message': 'Invalid camera port.'}), 400
+    if not username or not password:
+        return jsonify({'status': 'error', 'message': 'Username and password are required.'}), 400
+
+    token = session.get('camera_session_token')
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session['camera_session_token'] = token
+    runtime = app.config['CAMERA_RUNTIME_CREDENTIALS'].setdefault(token, {})
+    runtime[gate_type] = (username, password)
+
+    body, error = camera_service.fetch_snapshot(gate_type, username=username, password=password)
+    if not body:
+        status_code = camera_service.http_error_status(gate_type)
+        runtime.pop(gate_type, None)
+        return jsonify({
+            'status': 'error',
+            'message': error,
+            'gate_type': gate_type,
+        }), status_code
+    return jsonify({
+        'status': 'success',
+        'connected': True,
+        'gate_type': gate_type,
+        'device_id': camera_service._config(gate_type)['device_id'],
+        'snapshot_endpoint': '/shot.jpg',
+    })
+
+
+@app.route('/api/face/live_stream', methods=['GET'])
+def api_face_live_stream():
+    gate_type = (request.args.get('gate_type') or 'ENTRY').upper()
+    try:
+        config = camera_service._config(gate_type)
+    except ValueError as exc:
+        return jsonify({'status': 'error', 'message': str(exc)}), 400
+    username, password = _get_runtime_camera_credentials(gate_type)
+    if not username or not password:
+        username = os.environ.get(config['username_env'], '').strip()
+        password = os.environ.get(config['password_env'], '').strip()
+    if not username or not password:
+        return jsonify({'status': 'error', 'message': 'Connect to the camera first.'}), 401
+
+    try:
+        upstream = requests.get(
+            config['base_url'] + config['stream_path'],
+            auth=HTTPDigestAuth(username, password),
+            timeout=(5, None),
+            stream=True,
+            headers={'Accept': 'multipart/x-mixed-replace,image/jpeg,*/*'},
+        )
+        if upstream.status_code == 401:
+            upstream.close()
+            upstream = requests.get(
+                config['base_url'] + config['stream_path'],
+                auth=HTTPBasicAuth(username, password),
+                timeout=(5, None),
+                stream=True,
+                headers={'Accept': 'multipart/x-mixed-replace,image/jpeg,*/*'},
+            )
+        if upstream.status_code not in (200, 206):
+            upstream.close()
+            return jsonify({
+                'status': 'error',
+                'message': 'Unable to open the IP Webcam live stream.',
+            }), 502
+
+        content_type = upstream.headers.get('content-type') or 'multipart/x-mixed-replace'
+
+        def generate():
+            try:
+                for chunk in upstream.iter_content(chunk_size=16384):
+                    if chunk:
+                        yield chunk
+            finally:
+                upstream.close()
+
+        return Response(
+            stream_with_context(generate()),
+            status=200,
+            headers={
+                'Content-Type': content_type,
+                'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+                'X-Content-Type-Options': 'nosniff',
+            },
+        )
+    except Exception as exc:
+        return jsonify({
+            'status': 'error',
+            'message': 'Entry camera live stream is unavailable.',
+        }), 502
 
 
 @app.route('/api/face/live_frame', methods=['GET'])
 def api_face_live_frame():
-    """Server-side proxy: fetch one frame from ESP32-CAM capture endpoint (same-origin for browser)."""
-    capture_url = (request.args.get('capture_url') or '').strip()
-    device_id = (request.args.get('device_id') or '').strip()
-    cam = None
-    if not capture_url:
-        cam = db.get_device_by_id(device_id) if device_id and hasattr(db, 'get_device_by_id') else None
-        if not cam or not _is_face_camera_device(cam):
-            cam = _get_entry_face_camera()
-        ip = (cam or {}).get('ip_address') or (cam or {}).get('ip')
-        capture_url = (cam or {}).get('capture_url') or (f'http://{ip}/capture' if ip else None)
-    if not capture_url:
-        manual = _manual_face_camera_config()
-        if manual:
-            capture_url = manual.get('capture_url')
-            cam = manual
-    if not capture_url:
-        return jsonify({'status': 'error', 'message': 'No camera capture URL configured. Register ESP32-CAM device first.'}), 404
+    """Server-side proxy: fetch one frame from the gate-specific Android phone."""
+    gate_type = (request.args.get('gate_type') or 'ENTRY').upper()
     try:
-        body = b''
-        ct = ''
-        try:
-            import requests as _req
-            r = _req.get(capture_url, timeout=8)
-            body = r.content or b''
-            ct = (r.headers.get('content-type') or '').lower()
-        except Exception:
-            from urllib.request import urlopen, Request
-            req = Request(capture_url, headers={'Accept': 'application/json,image/jpeg,*/*'})
-            with urlopen(req, timeout=8) as resp:
-                body = resp.read() or b''
-                ct = (resp.headers.get('Content-Type') or '').lower()
-        if 'application/json' in ct:
-            data = json.loads(body.decode('utf-8', errors='ignore') or '{}')
-            if not data.get('success'):
-                return jsonify({'status': 'error', 'message': data.get('message', 'Camera capture failed')}), 502
-            return jsonify({'status': 'success', 'image_base64': data.get('image_base64'), 'device_id': data.get('device_id') or (cam or {}).get('device_id'), 'gate_type': data.get('gate_type') or (cam or {}).get('gate_type')})
+        config = camera_service._config(gate_type)
+    except ValueError as exc:
+        return jsonify({'status': 'error', 'message': str(exc)}), 400
+
+    username, password = _get_runtime_camera_credentials(gate_type)
+    body, error = camera_service.fetch_snapshot(
+        gate_type,
+        username=username,
+        password=password,
+    )
+    if not body:
+        return jsonify({
+            'status': 'error',
+            'message': error,
+            'gate_type': gate_type,
+            'connection_status': camera_service._STATUS.get(gate_type, {}).get('connection_status'),
+        }), camera_service.http_error_status(gate_type)
+    try:
         import base64 as _b64
-        return jsonify({'status': 'success', 'image_base64': _b64.b64encode(body).decode('ascii'), 'device_id': (cam or {}).get('device_id'), 'gate_type': (cam or {}).get('gate_type')})
-    except Exception as e:
-        return jsonify({'status': 'error', 'message': f'Cannot reach camera: {str(e)[:120]}. Check ESP32 IP/power/WiFi.'}), 502
+        return jsonify({
+            'status': 'success',
+            'image_base64': _b64.b64encode(body).decode('ascii'),
+            'device_id': config['device_id'],
+            'gate_type': gate_type,
+        })
+    except Exception:
+        return jsonify({'status': 'error', 'message': 'Could not encode camera frame.'}), 500
+
+
+@app.route('/api/face/capture', methods=['POST'])
+def api_face_capture():
+    data = request.get_json(silent=True) or {}
+    gate_type = (data.get('gate_type') or request.args.get('gate_type') or 'ENTRY').upper()
+    if gate_type != 'ENTRY':
+        return jsonify({'status': 'error', 'ok': False, 'message': 'Face capture is allowed only at ENTRY gate.'}), 400
+
+    username, password = _get_runtime_camera_credentials('ENTRY')
+    frame, error = camera_service.fetch_snapshot(
+        'ENTRY',
+        username=username,
+        password=password,
+    )
+    if not frame:
+        return jsonify({
+            'status': 'error',
+            'ok': False,
+            'message': error,
+            'gate_type': 'ENTRY',
+            'connection_status': camera_service._STATUS.get('ENTRY', {}).get('connection_status'),
+        }), camera_service.http_error_status('ENTRY')
+
+    import face_service
+    provider = (params.get('face_provider') if isinstance(params, dict) else None) or os.environ.get('FACE_PROVIDER', 'auto')
+    encoded = base64.b64encode(frame).decode('ascii')
+    analysis = face_service.analyze_face_frame(encoded, provider=provider)
+    return jsonify({
+        'status': 'success',
+        'ok': bool(analysis.get('ok')),
+        'face_detected': bool(analysis.get('face_detected')),
+        'face_count': int(analysis.get('face_count', 0)),
+        'message': analysis.get('message') or ('Face detected. Ready to capture.' if analysis.get('ok') else 'Face not ready.'),
+        'image_base64': encoded,
+        'device_id': camera_service._config('ENTRY')['device_id'],
+        'gate_type': 'ENTRY',
+        'box': analysis.get('box'),
+        'frame_width': analysis.get('frame_width'),
+        'frame_height': analysis.get('frame_height'),
+    }), (200 if analysis.get('ok') else 422)
 
 
 @app.route('/api/face/analyze_frame', methods=['POST'])
@@ -1933,13 +2129,31 @@ def api_face_analyze_frame():
 
 @app.route('/api/face/enroll_capture', methods=['POST'])
 def api_face_enroll_capture():
-    """Browser sends auto-captured high-quality frame after stable real-face detection."""
+    """Generate and securely store a normalized face embedding in server memory."""
     data = request.get_json(silent=True) or {}
     email = (data.get('email') or '').strip().lower()
     images = data.get('images') or []
     image = data.get('image_base64') or data.get('image')
-    device_id = data.get('device_id', 'ESP32CAM-ENTRY-BROWSER')
+    device_id = data.get('device_id', 'QTICKK-ANDROID-ENTRY-01')
     token = data.get('enrollment_token') or request.args.get('enrollment_token')
+    consent = data.get('biometric_consent') is True or str(data.get('biometric_consent')).lower() in ('true', '1', 'yes')
+    if not consent:
+        return jsonify({'status': 'error', 'message': 'Biometric capture consent is required.'}), 400
+    name = str(data.get('name') or '').strip()
+    mobile = str(data.get('mobile') or '').strip()
+    if not name:
+        return jsonify({'status': 'error', 'message': 'Full name is required before face capture.'}), 400
+    if not re.fullmatch(r'[6-9][0-9]{9}', mobile):
+        return jsonify({'status': 'error', 'message': 'A valid 10-digit mobile number is required before face capture.'}), 400
+    repeated_result = _read_completed_face_result(token)
+    if repeated_result:
+        payload = dict(repeated_result)
+        payload['duplicate'] = True
+        payload['status'] = 'success' if repeated_result.get('success') else payload.get('status', 'error')
+        payload['success'] = bool(repeated_result.get('success'))
+        if payload['success']:
+            payload['message'] = 'Face enrollment already completed.'
+        return jsonify(payload), 200 if payload['success'] else 400
     if image and not images:
         images = [image]
     if not email or not is_valid_email(email):
@@ -1977,9 +2191,9 @@ def api_face_enroll_capture():
             'enrollment_token': token,
             'timestamp': time.time()
         }
-        _clear_face_pending(token)
         _write_face_result(payload, token)
         if success:
+            _complete_face_session(token)
             db.add_log('INFO', f"Face enrolled (live capture) - user_id={user_id} email={email} samples={payload['samples']} provider={result.get('provider')} token={token}")
         else:
             db.add_log('WARN', f"Face enroll_capture failed - user_id={user_id} email={email} reason={payload['message']}")
@@ -2005,7 +2219,21 @@ def api_face_enroll_capture():
         db.add_log('ERROR', f'Face enroll_capture error: {str(e)}')
         return jsonify({'status': 'error', 'message': f'Face enrollment error: {str(e)}'}), 500
 
+    if result.get('success'):
+        db.update_user_profile(user_id, name=name, mobile=mobile)
+        db.add_log('INFO', f"Automatic face embedding saved - user_id={user_id} email={email}")
+
     return finish(result, 200 if result.get('success') else 400)
+
+
+@app.route('/api/face/delete/<user_id>', methods=['POST'])
+def api_delete_face_embedding(user_id):
+    if 'operator_id' not in session:
+        return jsonify({'status': 'error', 'message': 'Operator authorization required.'}), 403
+    if not db.delete_face(user_id):
+        return jsonify({'status': 'error', 'message': 'No face record found for this user.'}), 404
+    db.add_log('INFO', f"Authorized face embedding deletion - user_id={user_id}")
+    return jsonify({'status': 'success', 'message': 'Face embedding deleted.'})
 
 
 @app.route('/api/face/status/<user_id>', methods=['GET'])
@@ -2035,10 +2263,10 @@ def api_face_status_by_email():
 
 # Prevent repeated gate openings / duplicate transactions from fast camera polling.
 _RECENT_FACE_GRANTS = {}
-_FACE_GRANT_COOLDOWN_SECONDS = 12
+_FACE_GRANT_COOLDOWN_SECONDS = int(os.environ.get('QTICKK_FACE_SCAN_COOLDOWN_SECONDS', '12'))
 
 # Pending gate-open commands for ESP8266 gate controllers.
-# ESP32-CAM performs face recognition only; when server grants access it queues
+# Android IP Webcam performs face recognition only; when server grants access it queues
 # a one-time open command here for the matching ESP8266 gate controller to consume.
 _PENDING_GATE_COMMANDS = {}
 _GATE_COMMAND_TTL_SECONDS = 30
@@ -2125,7 +2353,7 @@ def _pop_gate_open_command(gate_type, station_id=None, device_id=None):
 
 @app.route('/api/face/verify', methods=['POST'])
 def api_face_verify():
-    # ESP32-CAM verifies a face (entry or exit gate). Server-side recognition.
+    # Android phone verifies a face (entry or exit gate). Server-side recognition.
     data = request.get_json(silent=True) or {}
     if not data and request.form:
         data = request.form.to_dict()
@@ -2138,8 +2366,40 @@ def api_face_verify():
     action = (data.get('action') or 'AUTO').upper()
     station_id = data.get('station_id')
     station_name = data.get('station_name')
-    device_id = data.get('device_id', 'ESP32CAM-GATE')
+    device_id = data.get('device_id', 'QTICKK-ANDROID-GATE')
     gate_type = (data.get('gate_type') or '').upper()
+    if gate_type not in ('ENTRY', 'EXIT'):
+        gate_type = 'ENTRY' if 'ENTRY' in str(device_id).upper() else ('EXIT' if 'EXIT' in str(device_id).upper() else '')
+    if not gate_type:
+        return jsonify({'success': False, 'status': 'denied', 'access': 'denied', 'gate_open': False, 'led': 'red', 'beep': 'error', 'message': 'gate_type must be ENTRY or EXIT'}), 400
+    try:
+        camera_config = camera_service._config(gate_type)
+    except ValueError as exc:
+        return jsonify({'success': False, 'status': 'denied', 'gate_open': False, 'message': str(exc)}), 400
+    if device_id and device_id != 'QTICKK-ANDROID-GATE' and device_id != camera_config['device_id']:
+        return jsonify({'success': False, 'status': 'denied', 'access': 'denied', 'gate_open': False, 'led': 'red', 'beep': 'error', 'message': 'Device is not the configured camera for this gate'}), 403
+    if not image:
+        username, password = _get_runtime_camera_credentials(gate_type)
+        frame, camera_error = camera_service.fetch_snapshot(
+            gate_type,
+            username=username,
+            password=password,
+        )
+        if not frame:
+            return jsonify({
+                'success': False,
+                'status': 'denied',
+                'access': 'denied',
+                'gate_open': False,
+                'led': 'red',
+                'beep': 'error',
+                'gate_type': gate_type,
+                'device_id': camera_config['device_id'],
+                'message': camera_error
+            }), 502
+        import base64 as _b64
+        image = _b64.b64encode(frame).decode('ascii')
+        device_id = camera_config['device_id']
     if not image:
         return jsonify({'success': False, 'status': 'denied', 'access': 'denied', 'gate_open': False, 'led': 'red', 'beep': 'error', 'message': 'No face image provided'}), 400
     emg = app.config.get('EMERGENCY_GATE')
@@ -2178,15 +2438,80 @@ def api_face_verify():
     if blocked:
         return jsonify({'success': False, 'status': 'denied', 'access': 'denied', 'gate_open': False, 'led': 'yellow', 'beep': 'warn', 'message': f'Already verified. Please wait {wait_s}s before retry.', 'user_id': user_id, 'user_name': user.get('name'), 'action': resolved_action, 'auth_method': 'face', 'cooldown': True})
 
+    # Entry-to-exit face matching (additive): compare exit capture against the
+    # face reference stored for this passenger's specific active entry journey.
+    if resolved_action == 'EXIT':
+        active_travel = db.get_active_travel(user_id)
+        entry_face_encoding = (active_travel or {}).get('entry_face_encoding')
+        if active_travel and not entry_face_encoding:
+            db.add_log('WARN', f"Exit denied - missing entry face reference user_id={user_id} travel_id={active_travel.get('id')}")
+            db.record_denial(user_id, 'Face Reference Missing', 'Exit blocked - this journey has no saved entry face reference.')
+            return jsonify({
+                'success': False, 'status': 'denied', 'access': 'denied',
+                'gate_open': False, 'led': 'red', 'beep': 'error',
+                'message': 'Exit blocked - no entry face reference was saved for this journey.',
+                'user_id': user_id, 'user_name': user.get('name'),
+                'action': resolved_action, 'gate_type': gate_type, 'auth_method': 'face',
+                'entry_face_match': False
+            })
+        if active_travel and entry_face_encoding:
+            try:
+                exit_enc, enc_err, used_provider = face_service.extract_face_encoding(image, provider=provider)
+            except Exception:
+                exit_enc, enc_err, used_provider = None, 'Face verification system error', None
+            if not exit_enc:
+                db.add_log('WARN', f"Exit face match failed (no encoding) - user_id={user_id} travel_id={active_travel.get('id')} reason={enc_err}")
+                return jsonify({
+                    'success': False, 'status': 'denied', 'access': 'denied',
+                    'gate_open': False, 'led': 'red', 'beep': 'error',
+                    'message': enc_err or 'Face not recognized for exit.',
+                    'user_id': user_id, 'user_name': user.get('name'),
+                    'action': resolved_action, 'gate_type': gate_type, 'auth_method': 'face'
+                })
+            default_th = getattr(face_service, 'FACE_MATCH_THRESHOLD', 0.38)
+            default_mg = getattr(face_service, 'FACE_MATCH_MARGIN', 0.06)
+            if (used_provider or '').lower() == 'opencv_legacy':
+                default_th = min(default_th, 0.18)
+                default_mg = max(default_mg, 0.03)
+            elif (used_provider or '').lower() == 'face_recognition':
+                default_th = min(default_th, 0.42)
+                default_mg = max(default_mg, 0.05)
+            distance = db.face_distance(exit_enc, entry_face_encoding)
+            if distance is None or distance > default_th:
+                db.set_travel_exit_face_match(active_travel.get('id'), False, distance=distance, provider=used_provider)
+                db.add_log('WARN', f"Exit denied - entry/exit face mismatch user_id={user_id} travel_id={active_travel.get('id')} distance={distance}")
+                db.record_denial(user_id, 'Face Mismatch', f'Exit blocked - face did not match entry journey face (distance {distance}).')
+                return jsonify({
+                    'success': False, 'status': 'denied', 'access': 'denied',
+                    'gate_open': False, 'led': 'red', 'beep': 'error',
+                    'message': 'Face does not match the entry journey. Exit denied.',
+                    'user_id': user_id, 'user_name': user.get('name'),
+                    'action': resolved_action, 'gate_type': gate_type, 'auth_method': 'face',
+                    'entry_face_match': False, 'distance': distance
+                })
+            db.set_travel_exit_face_match(active_travel.get('id'), True, distance=distance, provider=used_provider)
+
     if resolved_action == 'ENTRY':
         result = svc.do_entry(user_id, station_name, station_id)
     else:
         result = svc.do_exit(user_id, station_name, station_id)
     granted = result.get('status') == 'success' or result.get('gate_open') is True
+
+    # Store entry face reference for this specific journey (additive).
+    if granted and resolved_action == 'ENTRY':
+        try:
+            active_travel = db.get_active_travel(user_id)
+            if active_travel and not active_travel.get('entry_face_encoding'):
+                entry_enc, _enc_err, used_provider = face_service.extract_face_encoding(image, provider=provider)
+                if entry_enc:
+                    db.set_travel_entry_face(active_travel.get('id'), entry_enc, provider=used_provider)
+                    db.add_log('INFO', f"Entry face reference stored - user_id={user_id} travel_id={active_travel.get('id')}")
+        except Exception as e:
+            db.add_log('WARN', f'Could not store entry face reference - user_id={user_id} err={str(e)}')
     deny_reason = (result.get('popup_message') or result.get('reason') or match.get('message') or '')
     if granted:
         _mark_face_grant(user_id, resolved_action)
-        # ESP32-CAM does NOT control servo/gate. Queue command for ESP8266 gate controller.
+        # Android camera does NOT control servo/gate. Queue command for ESP8266 gate controller.
         if gate_type in ('ENTRY', 'EXIT'):
             _queue_gate_open_command(gate_type=gate_type, station_id=station_id, device_id=None,
                                      user_name=user.get('name'), action=resolved_action, source='face', open_gate=True)
@@ -2199,7 +2524,23 @@ def api_face_verify():
                 _queue_gate_open_command(gate_type=gate_type, station_id=station_id, device_id=None,
                                          user_name=user.get('name'), action=resolved_action, source='face_denied', open_gate=False)
     db.add_log('INFO', f"Face {'granted' if granted else 'denied'} - user_id={user_id} action={resolved_action} gate={gate_type} device={device_id} distance={match.get('distance')}")
-    resp = {'success': bool(granted), 'status': result.get('status', 'denied'), 'access': 'granted' if granted else 'denied', 'gate_open': bool(result.get('gate_open', False)), 'led': result.get('led', 'green' if granted else 'red'), 'beep': result.get('beep', 'success' if granted else 'error'), 'message': result.get('popup_message') or result.get('reason') or ('Access granted. Gate opening.' if granted else 'Access denied.'), 'user_id': user_id, 'user_name': user.get('name'), 'balance': result.get('balance'), 'action': resolved_action, 'auth_method': 'face'}
+    resp = {
+        'success': bool(granted),
+        'status': result.get('status', 'denied'),
+        'access': 'granted' if granted else 'denied',
+        'gate_open': bool(result.get('gate_open', False)),
+        'led': result.get('led', 'green' if granted else 'red'),
+        'beep': result.get('beep', 'success' if granted else 'error'),
+        'message': result.get('popup_message') or result.get('reason') or ('Access granted. Gate opening.' if granted else 'Access denied.'),
+        'user_id': user_id,
+        'user_name': user.get('name'),
+        'balance': result.get('balance'),
+        'action': resolved_action,
+        'gate_type': gate_type,
+        'station_id': station_id,
+        'station_name': station_name or result.get('station') or result.get('to'),
+        'auth_method': 'face'
+    }
     if result.get('fare') is not None:
         resp['fare'] = result.get('fare')
     return jsonify(resp)
@@ -2224,6 +2565,18 @@ def api_enroll_fingerprint():
 @app.route('/api/fingerprint/verify', methods=['POST'])
 def api_verify_fingerprint():
     """Enhanced fingerprint verification with proper access/denied responses"""
+    sim = db.get_simulation_config() or {}
+    if sim.get('face_only_test_mode'):
+        db.add_log('INFO', 'Fingerprint verification disabled while Face-Only Test Mode is active')
+        return jsonify({
+            'success': False,
+            'status': 'denied',
+            'access': 'denied',
+            'gate_open': False,
+            'led': 'red',
+            'beep': 'error',
+            'message': 'Fingerprint verification is disabled. Use face verification.'
+        }), 403
     data = request.get_json(silent=True) or request.form
     fingerprint_id = data.get('fingerprint_id')
     action = data.get('action', 'AUTO')
@@ -2337,6 +2690,16 @@ def api_verify_fingerprint():
 @app.route('/api/fingerprint/verify_auto', methods=['POST'])
 def api_verify_fingerprint_auto():
     """Automatic exit verification - requires fingerprint ID for user-specific exit"""
+    sim = db.get_simulation_config() or {}
+    if sim.get('face_only_test_mode'):
+        db.add_log('INFO', 'Fingerprint auto verification disabled while Face-Only Test Mode is active')
+        return jsonify({
+            'success': False,
+            'status': 'denied',
+            'access': 'denied',
+            'gate_open': False,
+            'message': 'Fingerprint verification is disabled. Use face verification.'
+        }), 403
     data = request.get_json(silent=True) or request.form
     action = data.get('action', 'AUTO')
     station_id = data.get('station_id')
@@ -2661,7 +3024,8 @@ def api_stations():
         'status': 'success',
         'stations': stations,
         'entry_station_id': sim['entry_station_id'] if sim else 1,
-        'exit_station_id': sim['exit_station_id'] if sim else 3
+        'exit_station_id': sim['exit_station_id'] if sim else 3,
+        'face_only_test_mode': bool(sim.get('face_only_test_mode')) if sim else False
     })
 
 
@@ -2671,7 +3035,10 @@ def api_sim_config():
         data = request.get_json(silent=True) or request.form
         entry_id = int(data.get('entry_station_id', 1))
         exit_id = int(data.get('exit_station_id', 3))
-        db.set_simulation_config(entry_id, exit_id)
+        face_only = data.get('face_only_test_mode')
+        if isinstance(face_only, str):
+            face_only = face_only.lower() in ('true', '1', 'on', 'yes')
+        db.set_simulation_config(entry_id, exit_id, bool(face_only) if face_only is not None else None)
     sim = db.get_simulation_config()
     e = db.get_station_by_id(sim['entry_station_id'])
     x = db.get_station_by_id(sim['exit_station_id'])
@@ -2682,7 +3049,8 @@ def api_sim_config():
         'exit_station_id': sim['exit_station_id'],
         'entry_station': e['name'] if e else '',
         'exit_station': x['name'] if x else '',
-        'simulation_mode': bool(sim['simulation_mode']),
+        'simulation_mode': bool(sim.get('simulation_mode', True)),
+        'face_only_test_mode': bool(sim.get('face_only_test_mode')),
         'fare_between': fare
     })
 
@@ -3508,29 +3876,37 @@ def api_register_device():
 def api_face_camera_ip_set():
     data = request.get_json(silent=True) or {}
     ip = (data.get('ip_address') or data.get('ip') or '').strip()
+    gate_type = (data.get('gate_type') or 'ENTRY').upper()
     if not ip:
         return jsonify({'status':'error','message':'ip_address required'}), 400
+    if gate_type not in ('ENTRY', 'EXIT'):
+        return jsonify({'status':'error','message':'gate_type must be ENTRY or EXIT'}), 400
+    os.environ[f'QTICKK_{gate_type}_CAMERA_IP'] = ip
     try:
         manual_file = os.path.join(os.path.dirname(__file__), '..', 'database', 'face_camera_config.json')
         os.makedirs(os.path.dirname(manual_file), exist_ok=True)
         with open(manual_file,'w',encoding='utf-8') as f:
-            json.dump({'ip_address':ip,'stream_url':f'http://{ip}/stream','capture_url':f'http://{ip}/capture','updated_at':time.time()}, f)
+            json.dump({
+                'device_id': f'QTICKK-ANDROID-{gate_type}-01',
+                'gate_type': gate_type,
+                'ip_address': ip,
+                'port': 8080,
+                'stream_url': f'http://{ip}:8080/video',
+                'capture_url': f'http://{ip}:8080/shot.jpg',
+                'updated_at': time.time()
+            }, f)
     except Exception:
         pass
     try:
         devices = db.get_all_devices()
-        found = False
         for d in devices:
-            if d.get('device_id') == 'ESP32CAM-ENTRY-MANUAL' or (str(d.get('gate_type','')).upper()=='ENTRY' and 'CAM' in str(d.get('type','')).upper()):
+            if str(d.get('gate_type','')).upper() == gate_type and str(d.get('type','')).upper() == 'FACE_CAM':
                 d['ip_address'] = ip
-                d['stream_url'] = f'http://{ip}/stream'
-                d['capture_url'] = f'http://{ip}/capture'
+                d['port'] = 8080
+                d['snapshot_endpoint'] = '/shot.jpg'
+                d['stream_endpoint'] = '/video'
                 d['last_seen'] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                d['status'] = 'online'
-                found = True
                 break
-        if not found:
-            devices.append({'id': (max([d.get('id',0) for d in devices])+1) if devices else 1,'device_id':'ESP32CAM-ENTRY-MANUAL','name':'ESP32CAM-ENTRY-MANUAL','type':'FACE_CAM','gate_type':'ENTRY','location':'Manual','ip_address':ip,'stream_url':f'http://{ip}/stream','capture_url':f'http://{ip}/capture','status':'online','registered_at':datetime.now().strftime("%Y-%m-%d %H:%M:%S"),'last_seen':datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
         try:
             from json_db import _write_json_file, DEVICES_DB_PATH
             _write_json_file(DEVICES_DB_PATH, devices)
@@ -3538,7 +3914,7 @@ def api_face_camera_ip_set():
             pass
     except Exception:
         pass
-    return jsonify({'status':'success','ip_address':ip,'stream_url':f'http://{ip}/stream','capture_url':f'http://{ip}/capture'})
+    return jsonify(camera_service.public_config(gate_type))
 
 
 if __name__ == '__main__':

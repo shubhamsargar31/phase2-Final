@@ -15,11 +15,9 @@ from datetime import datetime
 MINIMUM_BALANCE = 50.0
 EXIT_GRACE_WINDOW_SECS = 20
 ENTRY_GRACE_WINDOW_SECS = 20
-# Demo-mode travel-time anomaly detection (seconds) for easy testing.
-SECONDS_PER_HOP = 15
-TRAVEL_TIME_BUFFER_SECONDS = 10
-MIN_VALID_SECONDS_PER_HOP = 20
-MAX_VALID_SECONDS_PER_HOP = 40
+# Maximum valid journey duration. Exit is blocked once elapsed time exceeds
+# 30 minutes, regardless of entry and exit stations.
+MAX_VALID_TRAVEL_SECONDS = 30 * 60
 STATION_LINE_ORDER = [1, 2, 3, 4, 5, 6, 7, 8]
 STATION_ID_ALIASES = {10: 1}
 
@@ -73,17 +71,12 @@ def _station_line_index(station_id):
 
 
 def estimate_travel_seconds(from_station_id, to_station_id):
-    """Demo rule: 15 sec base per station hop, +10 sec buffer; clamped to 20-40 sec per hop."""
+    """Return the 30-minute validity window for an active journey."""
     from_idx = _station_line_index(from_station_id)
     to_idx = _station_line_index(to_station_id)
     hops = abs(to_idx - from_idx) if from_idx is not None and to_idx is not None else 1
     hops = max(hops, 1)
-    base_seconds = hops * SECONDS_PER_HOP
-    min_seconds = hops * MIN_VALID_SECONDS_PER_HOP
-    max_seconds = hops * MAX_VALID_SECONDS_PER_HOP
-    allowed_seconds = base_seconds + TRAVEL_TIME_BUFFER_SECONDS
-    allowed_seconds = max(min_seconds, min(max_seconds, allowed_seconds))
-    return base_seconds, allowed_seconds, hops
+    return MAX_VALID_TRAVEL_SECONDS, MAX_VALID_TRAVEL_SECONDS, hops
 
 
 def get_travel_elapsed_seconds(entry_time_value, now=None):
@@ -107,6 +100,7 @@ def evaluate_travel_time(active_travel, to_station_id, now=None):
         'hops': hops,
         'base_seconds': base_seconds,
         'allowed_seconds': allowed_seconds,
+        'valid_minutes': 30,
         'elapsed_seconds': elapsed_seconds,
         'exceeded': exceeded
     }
@@ -336,7 +330,7 @@ def do_exit(user_id, station_name=None, station_id=None):
         base = time_check['base_seconds']
         elapsed_txt = f'{elapsed:.1f}' if elapsed is not None else 'unknown'
         msg = (f'Suspicious travel time: {from_name} -> {station_name} took {elapsed_txt} sec '
-               f'(allowed {allowed} sec = {base} sec + {TRAVEL_TIME_BUFFER_SECONDS} sec buffer, demo cap {MIN_VALID_SECONDS_PER_HOP}-{MAX_VALID_SECONDS_PER_HOP} sec/hop). Exit rejected.')
+               f'(maximum allowed 1800 sec / 30 minutes). Exit rejected.')
         db.add_log('ALERT', f"TRAVEL TIME ANOMALY: {user['name']} {from_name}->{station_name} "
                             f"elapsed={elapsed_txt}s allowed={allowed}s")
         db.record_denial(user_id, 'Travel Time Anomaly',
@@ -365,6 +359,7 @@ def do_exit(user_id, station_name=None, station_id=None):
             'travel_time': {
                 'base_seconds': base,
                 'allowed_seconds': allowed,
+                'valid_minutes': 30,
                 'elapsed_seconds': round(elapsed, 2) if elapsed is not None else None
             }
         }

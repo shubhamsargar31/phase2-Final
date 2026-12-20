@@ -700,6 +700,31 @@ def update_user_profile(user_id, name=None, mobile=None):
     return False
 
 
+def complete_placeholder_registration(user_id, name, mobile, password,
+                                     fingerprint_id=None):
+    """Finalize an unfinished signup in one database write."""
+    with DB_LOCK:
+        users = _read_json_file(USERS_DB_PATH)
+        for user in users:
+            if str(user.get('id')) != str(user_id):
+                continue
+            if name:
+                user['name'] = name
+            if mobile:
+                user['mobile'] = mobile
+            user['password'] = generate_password_hash(password)
+            user['is_placeholder'] = False
+            if fingerprint_id not in (None, ''):
+                user['fingerprint_id'] = str(fingerprint_id)
+            else:
+                user['fingerprint_id'] = None
+            user['otp'] = None
+            user['otp_expiry'] = None
+            _write_json_file(USERS_DB_PATH, users)
+            return True
+    return False
+
+
 def update_user_fingerprint(user_id, fingerprint_id):
     """
     Update user's fingerprint ID
@@ -790,6 +815,11 @@ def is_placeholder_user(user):
     """
     if not user:
         return False
+    # The placeholder password is the strongest marker. It can remain on a
+    # row whose is_placeholder flag was overwritten during an earlier partial
+    # completion attempt, so check it before the explicit flag.
+    if _is_placeholder_password(user):
+        return True
     if 'is_placeholder' in user:
         return bool(user.get('is_placeholder'))
     # Legacy rows written before the is_placeholder flag existed.
@@ -1512,7 +1542,18 @@ FACE_MIN_ENCODING_LEN = 64
 
 
 def _face_to_vector(value):
-    if not value or not isinstance(value, (list, tuple)):
+    if not value:
+        return None
+    if isinstance(value, dict) and value.get('enc'):
+        f = _biometric_fernet()
+        if not f:
+            return None
+        try:
+            raw = f.decrypt(value.get('data', '').encode('ascii'))
+            value = json.loads(raw.decode('utf-8'))
+        except Exception:
+            return None
+    if not isinstance(value, (list, tuple)):
         return None
     try:
         vec = [float(v) for v in value]
@@ -1635,11 +1676,25 @@ def enroll_face(user_id, encoding, samples=1, device_id=None, encoding_format='f
             if dist is not None and dist <= threshold:
                 raise BiometricConflictError('Face already registered to another user')
 
+        encrypted_encoding = None
+        f = _biometric_fernet()
+        if f:
+            try:
+                encrypted_encoding = {
+                    'enc': True,
+                    'v': 1,
+                    'alg': 'fernet',
+                    'data': f.encrypt(json.dumps(vec).encode('utf-8')).decode('ascii'),
+                }
+            except Exception:
+                encrypted_encoding = None
+        stored_encoding = encrypted_encoding if encrypted_encoding is not None else vec
+
         own_records = [f for f in faces if str(f.get('user_id')) == str(user_id)]
         if own_records:
             primary = own_records[0]
             primary.update({
-                'encoding': vec,
+                'encoding': stored_encoding,
                 'samples': int(samples or 1),
                 'device_id': device_id,
                 'encoding_format': encoding_format,
@@ -1652,7 +1707,7 @@ def enroll_face(user_id, encoding, samples=1, device_id=None, encoding_format='f
             faces.append({
                 'id': (max([f.get('id', 0) for f in faces]) + 1) if faces else 1,
                 'user_id': user_id,
-                'encoding': vec,
+                'encoding': stored_encoding,
                 'samples': int(samples or 1),
                 'device_id': device_id,
                 'encoding_format': encoding_format,
@@ -1668,6 +1723,8 @@ def get_face_by_user(user_id):
     for face in faces:
         if str(face.get('user_id')) == str(user_id):
             return face
+
+
     return None
 
 
@@ -1809,6 +1866,43 @@ def get_all_active_travels():
     return active_travels
 
 
+def set_travel_entry_face(travel_id, encoding, provider=None):
+    """Store the entry-captured face reference for a specific journey (additive)."""
+    if not travel_id or not encoding:
+        return False
+    travels = _read_json_file(TRAVELS_DB_PATH)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for i, travel in enumerate(travels):
+        if travel.get('id') == travel_id:
+            vec = [float(x) for x in list(encoding)]
+            norm = (sum(v * v for v in vec) ** 0.5) or 1.0
+            travels[i]['entry_face_encoding'] = [v / norm for v in vec]
+            travels[i]['entry_face_provider'] = provider or 'unknown'
+            travels[i]['entry_face_captured_at'] = now
+            travels[i]['entry_face_match'] = 'PENDING'
+            _write_json_file(TRAVELS_DB_PATH, travels)
+            return True
+    return False
+
+
+def set_travel_exit_face_match(travel_id, matched, distance=None, provider=None):
+    """Record exit-face match outcome on the journey record (additive)."""
+    if not travel_id:
+        return False
+    travels = _read_json_file(TRAVELS_DB_PATH)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for i, travel in enumerate(travels):
+        if travel.get('id') == travel_id:
+            travels[i]['exit_face_matched'] = bool(matched)
+            travels[i]['exit_face_distance'] = distance
+            travels[i]['exit_face_provider'] = provider or travels[i].get('entry_face_provider')
+            travels[i]['exit_face_checked_at'] = now
+            travels[i]['entry_face_match'] = 'MATCHED' if matched else 'MISMATCH'
+            _write_json_file(TRAVELS_DB_PATH, travels)
+            return True
+    return False
+
+
 def complete_travel(travel_id, to_station_name, to_station_id, fare):
     """
     Complete a travel record
@@ -1936,7 +2030,7 @@ def get_simulation_config():
     return _read_json_file(SIM_CONFIG_DB_PATH)
 
 
-def set_simulation_config(entry_id, exit_id):
+def set_simulation_config(entry_id, exit_id, face_only_test_mode=None):
     """
     Set simulation configuration
     
@@ -1945,8 +2039,13 @@ def set_simulation_config(entry_id, exit_id):
         exit_id (int): Default exit station ID
     """
     sim_config = _read_json_file(SIM_CONFIG_DB_PATH)
+    if not isinstance(sim_config, dict):
+        sim_config = {}
+    sim_config.setdefault('simulation_mode', True)
     sim_config['entry_station_id'] = entry_id
     sim_config['exit_station_id'] = exit_id
+    if face_only_test_mode is not None:
+        sim_config['face_only_test_mode'] = bool(face_only_test_mode)
     _write_json_file(SIM_CONFIG_DB_PATH, sim_config)
 
 

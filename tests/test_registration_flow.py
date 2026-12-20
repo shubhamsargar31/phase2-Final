@@ -64,7 +64,8 @@ def enroll_face(db, user_id):
 
 
 def complete_registration(client, email, otp, mobile=MOBILE, fp_id=FP_ID,
-                          name='Test Passenger', fingerprint_added='true', face_added='true'):
+                          name='Test Passenger', fingerprint_added='true', face_added='true',
+                          fingerprint_enabled='true'):
     """Submit the signup form exactly like templates/register.html does."""
     return client.post('/register', data={
         'name': name,
@@ -74,6 +75,8 @@ def complete_registration(client, email, otp, mobile=MOBILE, fp_id=FP_ID,
         'fingerprint_added': fingerprint_added,
         'fingerprint_id': fp_id,
         'face_added': face_added,
+        'fingerprint_enabled': fingerprint_enabled,
+        'face_enabled': 'true',
     })
 
 
@@ -375,3 +378,97 @@ def test_invalid_otp_cannot_complete_registration(client, db):
     assert user['is_placeholder'] is True
     assert user['mobile'] == '0000000000'
     assert db.get_all_users_count() == 1
+
+
+def test_face_only_mode_requires_no_fingerprint_for_registration(client, db):
+    sim = db.get_simulation_config()
+    sim = sim if isinstance(sim, dict) else {}
+    db.set_simulation_config(
+        sim.get('entry_station_id', 10),
+        sim.get('exit_station_id', 6),
+        face_only_test_mode=True,
+    )
+
+    user_id = db.create_placeholder_user(EMAIL_A)
+    assert user_id
+    enroll_face(db, user_id)
+    otp = demo_otp(send_otp(client, EMAIL_A))
+
+    resp = complete_registration(
+        client,
+        EMAIL_A,
+        otp,
+        fingerprint_added='false',
+        fp_id='',
+        fingerprint_enabled='false',
+    )
+    assert resp.status_code == 302
+    assert resp.location.endswith('/dashboard')
+
+    user = user_by_email(db, EMAIL_A_NORM)
+    assert user['fingerprint_id'] is None
+    assert db.get_face_by_user(user['id']) is not None
+
+
+def test_face_only_mode_denies_fingerprint_verification(client, db):
+    sim = db.get_simulation_config()
+    sim = sim if isinstance(sim, dict) else {}
+    db.set_simulation_config(
+        sim.get('entry_station_id', 10),
+        sim.get('exit_station_id', 6),
+        face_only_test_mode=True,
+    )
+    response = client.post('/api/fingerprint/verify', json={
+        'fingerprint_id': '42',
+        'action': 'AUTO',
+    })
+    assert response.status_code == 403
+    assert 'disabled' in response.get_json()['message'].lower()
+
+
+def test_face_only_mode_api_toggle(client, db):
+    response = client.post('/api/sim/config', json={
+        'entry_station_id': 10,
+        'exit_station_id': 6,
+        'face_only_test_mode': True,
+    })
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data['face_only_test_mode'] is True
+
+
+def test_partial_placeholder_completion_is_not_duplicate(client, db):
+    user_id = db.create_placeholder_user(EMAIL_A)
+    assert user_id
+    enroll_face(db, user_id)
+
+    # Simulate an earlier partial completion that set is_placeholder=False
+    # while retaining the placeholder password.
+    assert db.update_user_profile(user_id, name='Partial Name', mobile='9876543210')
+    partially_completed = user_by_email(db, EMAIL_A_NORM)
+    assert db.is_placeholder_user(partially_completed) is True
+
+    otp_response = send_otp(client, EMAIL_A)
+    assert otp_response.status_code == 200
+    otp = demo_otp(otp_response)
+    complete = complete_registration(
+        client,
+        EMAIL_A,
+        otp,
+        name='Final Name',
+        mobile='9876543210',
+        fingerprint_added='false',
+        fingerprint_enabled='false',
+    )
+    assert complete.status_code == 302
+
+    final_user = user_by_email(db, EMAIL_A_NORM)
+    assert final_user['is_placeholder'] is False
+    assert final_user['name'] == 'Final Name'
+    assert final_user['mobile'] == '9876543210'
+    assert db.is_placeholder_user(final_user) is False
+    assert db.get_face_by_user(final_user['id']) is not None
+
+    duplicate = send_otp(client, EMAIL_A, registration=True)
+    assert duplicate.status_code == 400
+    assert duplicate.get_json()['user_exists'] is True

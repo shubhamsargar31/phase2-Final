@@ -96,7 +96,13 @@
                 <input type="hidden" id="fingerprint_enabled_value" name="fingerprint_enabled" value="true">
 
                 <div id="fingerprint-block">
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5" >{{ t.fingerprint }} <span id="fingerprint-required-mark" class="text-red-500">*</span></label>
+                    <div class="flex items-center justify-between gap-3 mb-1.5">
+                        <label class="block text-sm font-semibold text-slate-700">{{ t.fingerprint }} <span id="fingerprint-required-mark" class="text-red-500">*</span></label>
+                        <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer select-none">
+                            <input id="fingerprint_enabled" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-400" checked>
+                            <span>Enable fingerprint</span>
+                        </label>
+                    </div>
                     <div id="fingerprint-section" class="space-y-3">
                         <button type="button" id="add-fingerprint-btn"
                             class="w-full py-3.5 rounded-xl border-2 border-dashed border-cyan-300 hover:border-cyan-500 text-cyan-700 hover:text-cyan-800 font-semibold transition flex items-center justify-center gap-2 bg-cyan-50 hover:bg-cyan-100 shadow-sm hover:shadow-md">
@@ -127,7 +133,20 @@
                             <span>Require face</span>
                         </label>
                     </div>
+                    <label class="mb-3 flex items-center justify-between gap-3 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 cursor-pointer">
+                        <span>
+                            <span class="block text-sm font-bold text-violet-900">Face-Only Test Mode</span>
+                            <span class="block text-xs text-violet-700">Disable biometric/fingerprint verification and allow face access only.</span>
+                        </span>
+                        <input id="face_only_test_mode_toggle" type="checkbox"
+                               class="w-5 h-5 rounded border-violet-300 text-violet-600 focus:ring-violet-400">
+                    </label>
                     <input type="hidden" id="face_enabled_value" name="face_enabled" value="true">
+                    <input type="hidden" id="biometric_consent_value" name="biometric_consent" value="false">
+                    <label class="mb-3 flex items-start gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 cursor-pointer">
+                        <input id="biometric_consent" type="checkbox" class="mt-0.5 w-4 h-4 rounded border-violet-300 text-violet-600 focus:ring-violet-400">
+                        <span class="text-xs text-violet-800">I consent to automatic face capture and encrypted embedding storage for this registration.</span>
+                    </label>
                     <p id="face-optional-note" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">Face registration disabled. You can register without face.</p>
                     <div id="face-section" class="space-y-3">
                         <button type="button" id="add-face-btn"
@@ -135,9 +154,41 @@
                             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.121 17.804A9 9 0 1118.88 17.8M15 11a3 3 0 11-6 0 3 3 0 016 0zm6 2a9 9 0 01-9 9m0 0a9 9 0 01-9-9m9 9v-2"/>
                             </svg>
-                            <span class="text-base">+ {{ t.register_face }} (Live Auto Capture)</span>
+                            <span class="text-base">+ Register New Face</span>
                         </button>
-                        <p class="text-xs text-slate-500">Camera IP is auto-detected (default: 10.41.141.231). Live preview uses real face detection; green box + 2 seconds still = auto capture & save.</p>
+                        <p class="text-xs text-slate-500">Entry Android IP Webcam preview uses real face detection.</p>
+
+                        <div id="camera-login-modal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-950/70 px-4">
+                            <div class="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+                                <h3 class="text-xl font-bold text-slate-800">Connect Entry Android Camera</h3>
+                                <p id="entry-camera-address-label" class="mt-1 text-sm text-slate-500">Loading configured address...</p>
+                                <div class="mt-5 space-y-4">
+                                    <div class="grid grid-cols-[1fr_90px] gap-3">
+                                        <label class="block">
+                                            <span class="mb-1 block text-sm font-semibold text-slate-700">Camera IP address</span>
+                                            <input id="entry-camera-ip" type="text" inputmode="decimal" autocomplete="off" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-slate-800" />
+                                        </label>
+                                        <label class="block">
+                                            <span class="mb-1 block text-sm font-semibold text-slate-700">Port</span>
+                                            <input id="entry-camera-port" type="text" inputmode="numeric" maxlength="5" value="8080" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-slate-800" />
+                                        </label>
+                                    </div>
+                                    <label class="block">
+                                        <span class="mb-1 block text-sm font-semibold text-slate-700">IP Webcam username</span>
+                                        <input id="entry-camera-username" type="text" autocomplete="username" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-slate-800" />
+                                    </label>
+                                    <label class="block">
+                                        <span class="mb-1 block text-sm font-semibold text-slate-700">IP Webcam password</span>
+                                        <input id="entry-camera-password" type="password" autocomplete="current-password" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-slate-800" />
+                                    </label>
+                                    <p id="camera-login-error" class="hidden rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"></p>
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <button type="button" id="camera-login-cancel" class="rounded-xl border border-slate-300 py-2.5 text-sm font-semibold text-slate-700">Cancel</button>
+                                        <button type="button" id="camera-login-connect" class="rounded-xl bg-violet-600 py-2.5 text-sm font-semibold text-white">Connect</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
 
                         <div id="face-preview-wrap">
                             <div id="face-preview-box" class="relative rounded-2xl border-4 border-red-400 bg-slate-900 overflow-hidden shadow-inner transition-all duration-300" style="aspect-ratio: 4 / 3;">
@@ -145,18 +196,14 @@
                                 <canvas id="face-preview-overlay" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
                                 <div id="face-preview-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300 p-4 text-center">
                                     <svg class="w-10 h-10 mb-2 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-                                    <div class="text-sm font-semibold">Waiting for ENTRY ESP32-CAM live preview...</div>
-                                    <div class="text-xs text-slate-400 mt-1">Make sure camera is powered, on WiFi, and registered</div>
+                                    <div id="face-preview-placeholder-title" class="text-sm font-semibold">Entry Android camera not connected</div>
+                                    <div id="face-preview-placeholder-detail" class="text-xs text-slate-400 mt-1">Click Register New Face, then enter the camera credentials</div>
                                 </div>
                                 <div id="face-preview-badge" class="absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-red-600 text-white shadow">NOT READY</div>
                             </div>
-                            <p id="face-preview-msg" class="mt-2 text-xs font-semibold text-red-600">Waiting for face position validation...</p>
+                            <p id="face-preview-msg" class="mt-2 text-xs font-semibold text-slate-600">Camera connection required</p>
                             <p id="face-timer" class="text-xs mt-1 font-semibold text-slate-600"></p>
                             <p id="face-camera-url" class="text-[11px] mt-1 text-slate-500"></p>
-                            <div class="mt-2 flex gap-2 items-center">
-                                <input id="face-camera-ip" type="text" placeholder="ESP32-CAM IP (e.g. 10.41.141.50)" class="flex-1 px-2 py-1.5 text-xs border border-slate-300 rounded-lg" />
-                                <button type="button" id="face-camera-use-ip" class="px-3 py-1.5 text-xs rounded-lg bg-slate-700 text-white font-semibold">Use IP</button>
-                            </div>
                         </div>
 
                         <div id="face-status" class="hidden"></div>
@@ -197,6 +244,9 @@
             const fingerprintRequiredMark = document.getElementById('fingerprint-required-mark');
             const faceEnabledInput = document.getElementById('face_enabled');
             const faceEnabledValue = document.getElementById('face_enabled_value');
+            const biometricConsentInput = document.getElementById('biometric_consent');
+            const biometricConsentValue = document.getElementById('biometric_consent_value');
+            const faceOnlyTestToggle = document.getElementById('face_only_test_mode_toggle');
             const faceBlock = document.getElementById('face-block');
             const faceOptionalNote = document.getElementById('face-optional-note');
             const faceRequiredMark = document.getElementById('face-required-mark');
@@ -267,7 +317,7 @@
                         if (badge) { badge.textContent = 'OPTIONAL'; badge.className = 'absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-500 text-white shadow'; }
                         if (msg) { msg.textContent = 'Face registration is optional (disabled).'; msg.className = 'mt-2 text-xs font-semibold text-slate-600'; }
                     } else {
-                        startFacePreviewPolling();
+                        // Wait for the user to choose Register New Face and Connect.
                     }
                     updateCreateAccountState();
                 }
@@ -285,6 +335,26 @@
                 }
                 if (faceEnabledInput) {
                     faceEnabledInput.addEventListener('change', applyFaceToggle);
+                }
+                if (biometricConsentInput) {
+                    biometricConsentInput.addEventListener('change', function() {
+                        if (biometricConsentValue) {
+                            biometricConsentValue.value = biometricConsentInput.checked ? 'true' : 'false';
+                        }
+                    });
+                }
+                if (faceOnlyTestToggle) {
+                    faceOnlyTestToggle.addEventListener('change', function() {
+                        if (faceOnlyTestToggle.checked) {
+                            fingerprintEnabledInput.checked = false;
+                            faceEnabledInput.checked = true;
+                            applyFingerprintToggle();
+                            applyFaceToggle();
+                        } else {
+                            fingerprintEnabledInput.checked = true;
+                            applyFingerprintToggle();
+                        }
+                    });
                 }
                 applyFingerprintToggle();
                 applyFaceToggle();
@@ -556,41 +626,147 @@
                     return;
                 }
 
-                // ---------------- FACE ENROLLMENT (LIVE ESP32-CAM + REAL DETECTION) ----------------
+                // ---------------- FACE ENROLLMENT (ENTRY Android IP Webcam + REAL DETECTION) ----------------
                 let facePreviewTimer = null;
+                let passiveFacePreviewTimer = null;
                 let faceStreamReady = false;
-                let faceCameraConfig = {stream_url: null, capture_url: null, device_id: null, ip_address: null};
-                const DEFAULT_FACE_CAM_IP = '10.41.141.231';
+                let faceCameraConfig = {device_id: null, ip_address: null};
                 let faceEnrollActive = false;
                 let faceStableSince = null;
                 let faceLastFrameB64 = null;
                 let faceAutoCaptureInProgress = false;
-                const FACE_STABLE_MS = 2000;
+                let faceCapturedB64 = null;
+                let faceCaptureConfirmed = false;
+                let lastFaceBox = null;
+                const FACE_STABLE_MS = 1500;
 
                 function stopFacePreviewPolling() { if (facePreviewTimer) { clearInterval(facePreviewTimer); facePreviewTimer = null; } }
 
+                function openCameraLogin() {
+                    const modal = document.getElementById('camera-login-modal');
+                    const error = document.getElementById('camera-login-error');
+                    fetch('/api/face/camera_config?gate_type=ENTRY', {credentials: 'same-origin'})
+                        .then(response => response.json())
+                        .then(config => {
+                            const ipInput = document.getElementById('entry-camera-ip');
+                            const addressLabel = document.getElementById('entry-camera-address-label');
+                            if (ipInput && config.ip_address) ipInput.value = config.ip_address;
+                            if (addressLabel) addressLabel.textContent = (config.ip_address || 'Camera IP') + ':' + (config.port || 8080);
+                        })
+                        .catch(() => {});
+                    if (error) { error.classList.add('hidden'); error.textContent = ''; }
+                    if (modal) {
+                        modal.classList.remove('hidden');
+                        modal.classList.add('flex');
+                        document.getElementById('entry-camera-username')?.focus();
+                    }
+                }
+
+                function closeCameraLogin() {
+                    const modal = document.getElementById('camera-login-modal');
+                    if (modal) {
+                        modal.classList.add('hidden');
+                        modal.classList.remove('flex');
+                    }
+                }
+
+                async function connectEntryCamera() {
+                    const username = document.getElementById('entry-camera-username')?.value || '';
+                    const password = document.getElementById('entry-camera-password')?.value || '';
+                    const ipAddress = document.getElementById('entry-camera-ip')?.value || '';
+                    const port = document.getElementById('entry-camera-port')?.value || '8080';
+                    const error = document.getElementById('camera-login-error');
+                    const connectBtn = document.getElementById('camera-login-connect');
+                    if (!username || !password) {
+                        if (error) {
+                            error.textContent = 'Enter both the IP Webcam username and password.';
+                            error.classList.remove('hidden');
+                        }
+                        return;
+                    }
+                    if (connectBtn) { connectBtn.disabled = true; connectBtn.textContent = 'Connecting...'; }
+                    try {
+                        const response = await fetch('/api/face/camera/connect', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            credentials: 'same-origin',
+                            body: JSON.stringify({gate_type: 'ENTRY', username, password, ip_address: ipAddress, port: port})
+                        });
+                        const data = await response.json();
+                        if (!response.ok || data.status !== 'success') {
+                            throw new Error(data.message || 'Could not connect to the Entry camera.');
+                        }
+                        closeCameraLogin();
+                        document.getElementById('entry-camera-password').value = '';
+                        faceCameraConfig = {
+                            ready: true,
+                            connection_status: 'connected',
+                            device_id: data.device_id,
+                            ip_address: ipAddress
+                        };
+                        const preview = document.getElementById('face-preview-img');
+                        const placeholder = document.getElementById('face-preview-placeholder');
+                        if (preview) {
+                            preview.src = '/api/face/live_stream?gate_type=ENTRY&t=' + Date.now();
+                            preview.classList.remove('hidden');
+                        }
+                        if (placeholder) placeholder.classList.add('hidden');
+                        const badge = document.getElementById('face-preview-badge');
+                        const urlText = document.getElementById('face-camera-url');
+                        if (badge) {
+                            badge.textContent = 'CONNECTED';
+                            badge.className = 'absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow';
+                        }
+                        if (urlText) urlText.textContent = 'Entry Camera: ' + data.device_id + ' connected';
+                        setFacePreview(false, 'Camera connected. Preparing face position validation...', null, null);
+                        await beginFaceEnrollment();
+                    } catch (connectError) {
+                        if (error) {
+                            error.textContent = connectError.message || 'Could not connect to the Entry camera.';
+                            error.classList.remove('hidden');
+                        }
+                        setFacePreview(false, connectError.message || 'Entry camera connection failed.', null, null);
+                    } finally {
+                        if (connectBtn) { connectBtn.disabled = false; connectBtn.textContent = 'Connect'; }
+                    }
+                }
+
                 async function loadFaceCameraConfig() {
                     try {
-                        const savedIp = (localStorage.getItem('face_cam_ip') || '').trim();
                         const res = await fetch('/api/face/camera_config?gate_type=ENTRY');
                         faceCameraConfig = await res.json();
-                        if ((!faceCameraConfig.ready || !faceCameraConfig.capture_url) && savedIp) {
-                            faceCameraConfig = {ready:true, ip_address:savedIp, stream_url:'http://'+savedIp+'/stream', capture_url:'http://'+savedIp+'/capture', device_id:'ESP32CAM-ENTRY-MANUAL'};
-                        }
-                        if ((!faceCameraConfig.ready || !faceCameraConfig.capture_url) && DEFAULT_FACE_CAM_IP) {
-                            faceCameraConfig = {ready:true, ip_address:DEFAULT_FACE_CAM_IP, stream_url:'http://'+DEFAULT_FACE_CAM_IP+'/stream', capture_url:'http://'+DEFAULT_FACE_CAM_IP+'/capture', device_id:'ESP32CAM-ENTRY-DEFAULT'};
-                        }
                         const urlText = document.getElementById('face-camera-url');
-                        if (urlText) urlText.textContent = faceCameraConfig.ready ? ('Camera: ' + (faceCameraConfig.ip_address || '') + ' (auto)') : 'Camera not detected. Manual IP field is available below.';
                         const badge = document.getElementById('face-preview-badge');
-                        if (badge) { badge.textContent = faceCameraConfig.ready ? 'LIVE READY' : 'WAITING CAM'; badge.className = 'text-[10px] px-2 py-1 rounded-full ' + (faceCameraConfig.ready ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-700'); }
-                        const ipInp = document.getElementById('face-camera-ip'); if (ipInp && !ipInp.value && faceCameraConfig.ip_address) ipInp.value = faceCameraConfig.ip_address;
+                        try {
+                            const b64 = await fetchLiveFrame();
+                            faceLastFrameB64 = b64;
+                            const analysis = await analyzeLiveFrame(b64);
+                            setFacePreview(!!analysis.ok, analysis.message || 'Live camera preview', b64, analysis);
+                            faceCameraConfig.ready = true;
+                            faceCameraConfig.connection_status = 'connected';
+                            if (urlText) urlText.textContent = 'Entry Camera: ' + (faceCameraConfig.device_id || 'QTICKK-ANDROID-ENTRY-01') + ' connected';
+                            if (badge) { badge.textContent = 'CONNECTED'; badge.className = 'absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow'; }
+                        } catch (cameraError) {
+                            const message = (cameraError && cameraError.message) ? cameraError.message : 'Entry camera unavailable.';
+                            faceCameraConfig.ready = false;
+                            faceCameraConfig.connection_status = 'disconnected';
+                            faceCameraConfig.error_status = message;
+                            if (passiveFacePreviewTimer) {
+                                clearInterval(passiveFacePreviewTimer);
+                                passiveFacePreviewTimer = null;
+                            }
+                            setFacePreview(false, message, null, null);
+                            if (urlText) urlText.textContent = 'Entry Camera: disconnected';
+                            if (badge) {
+                                const authError = cameraError.status === 401 || cameraError.status === 403;
+                                badge.textContent = authError ? 'AUTH REQUIRED' : 'DISCONNECTED';
+                                badge.className = 'absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold ' + (authError ? 'bg-amber-600' : 'bg-red-600') + ' text-white shadow';
+                            }
+                        }
                         return faceCameraConfig;
                     } catch (e) {
-                        const savedIp = (localStorage.getItem('face_cam_ip') || '').trim();
-                        const ip = savedIp || DEFAULT_FACE_CAM_IP;
-                        if (ip) { faceCameraConfig = {ready:true, ip_address:ip, stream_url:'http://'+ip+'/stream', capture_url:'http://'+ip+'/capture', device_id:'ESP32CAM-ENTRY-DEFAULT'}; const ipInp=document.getElementById('face-camera-ip'); if(ipInp && !ipInp.value) ipInp.value=ip; return faceCameraConfig; }
-                        return {ready:false};
+                        setFacePreview(false, 'Unable to load entry camera configuration.', null, null);
+                        return {ready:false, connection_status:'disconnected', error_status:'Unable to load entry camera configuration.'};
                     }
                 }
 
@@ -642,12 +818,18 @@
                         faceStreamReady = true;
                     } else {
                         drawFaceBox(analysis || {});
-                        if (!faceStreamReady && placeholder) placeholder.classList.remove('hidden');
+                        if (!faceStreamReady && placeholder) {
+                            placeholder.classList.remove('hidden');
+                            const title = document.getElementById('face-preview-placeholder-title');
+                            const detail = document.getElementById('face-preview-placeholder-detail');
+                            if (title) title.textContent = 'ENTRY Android camera unavailable';
+                            if (detail) detail.textContent = message || 'Check phone power, WiFi, and credentials.';
+                        }
                     }
                     if (timer) {
                         if (faceStableSince && ok && faceEnrollActive) {
                             const sec = Math.max(0, ((FACE_STABLE_MS - (Date.now() - faceStableSince))/1000)).toFixed(1);
-                            timer.textContent = 'Hold still: ' + sec + 's (auto-capture after 2s)';
+                            timer.textContent = 'Hold still... Capturing automatically in ' + sec + 's';
                             timer.className = 'text-xs mt-1 font-bold text-green-700';
                         } else if (faceEnrollActive) {
                             timer.textContent = 'Waiting for one clear centered face...';
@@ -660,11 +842,17 @@
 
                 async function fetchLiveFrame() {
                     const params = new URLSearchParams();
-                    if (faceCameraConfig.capture_url) params.set('capture_url', faceCameraConfig.capture_url);
-                    if (faceCameraConfig.device_id) params.set('device_id', faceCameraConfig.device_id);
-                    const res = await fetch('/api/face/live_frame?' + params.toString());
+                    params.set('gate_type', 'ENTRY');
+                    const res = await fetch('/api/face/live_frame?' + params.toString(), {
+                        credentials: 'same-origin'
+                    });
                     const data = await res.json();
-                    if (data.status !== 'success' || !data.image_base64) throw new Error(data.message || 'No frame from camera');
+                    if (!res.ok || data.status !== 'success' || !data.image_base64) {
+                        const error = new Error(data.message || 'No frame from camera');
+                        error.status = res.status;
+                        error.connectionStatus = data.connection_status;
+                        throw error;
+                    }
                     return data.image_base64;
                 }
 
@@ -676,96 +864,52 @@
                     return await res.json();
                 }
 
-                async function autoCaptureAndEnroll() {
-                    if (faceAutoCaptureInProgress || !faceEnrollActive) return;
-                    faceAutoCaptureInProgress = true;
-                    stopFacePreviewPolling();
-                    setFacePreview(true, 'Face stable for 2 seconds. Capturing and saving...', faceLastFrameB64, {ok:true, box:null, frame_width:0, frame_height:0});
-                    const timer = document.getElementById('face-timer');
-                    if (timer) { timer.textContent = 'Capturing high-quality face frame...'; timer.className = 'text-xs mt-1 font-bold text-green-700'; }
-
-                    // Use 1 best stable frame (smaller payload = more reliable on local WiFi)
-                    let captureFrame = faceLastFrameB64;
-                    try { captureFrame = await fetchLiveFrame(); } catch(e) { /* use last stable frame */ }
-                    if (!captureFrame) {
-                        faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
-                        setFacePreview(false, 'Could not capture frame. Check camera.', null, null);
-                        startFacePreviewPolling(); return;
-                    }
-
-                    try {
-                        const controller = new AbortController();
-                        const timeoutId = setTimeout(() => controller.abort(), 30000);
-                        const enrollEmail = (document.getElementById('email-input')?.value || '').trim().toLowerCase();
-                        const res = await fetch('/api/face/enroll_capture', {
-                            method: 'POST', headers: {'Content-Type':'application/json'},
-                            body: JSON.stringify({email: enrollEmail, enrollment_token: faceEnrollmentToken, image_base64: captureFrame, device_id: faceCameraConfig.device_id || 'ESP32CAM-ENTRY-BROWSER'}),
-                            signal: controller.signal
-                        });
-                        clearTimeout(timeoutId);
-                        const raw = await res.text();
-                        let data = {};
-                        try { data = JSON.parse(raw); } catch(e) { data = {status:'error', message: 'Server returned invalid response. Make sure Flask server is running.'}; }
-                        if (res.ok && (data.status === 'success' || data.success)) {
-                            let stored = false;
-                            try {
-                                const sres = await fetch('/api/face/status_by_email', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email: enrollEmail})});
-                                const sdata = await sres.json();
-                                stored = !!sdata.enrolled;
-                            } catch(e) { stored = false; }
-                            if (!stored) {
-                                faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
-                                setFacePreview(false, 'Captured but DB save not confirmed. Please retry.', faceLastFrameB64, null);
-                                faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face not saved to DB</span><span class="text-xs text-red-600 block">Server did not confirm DB save. Restart Flask server and retry.</span></div></div>';
-                                faceStatus.classList.remove('hidden');
-                                startFacePreviewPolling();
-                                return;
-                            }
-                            faceEnrollActive = false; faceAdded = true; faceAddedInput.value = 'true'; faceEnrollmentToken = null;
-                            addFaceBtn.classList.add('hidden');
-                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-green-50 border border-green-200"><div><span class="text-sm font-bold text-green-700">Face Registered Successfully</span><span class="text-xs text-green-600 block">' + (data.message || 'Face saved to central database.') + '</span></div></div>';
-                            faceStatus.classList.remove('hidden');
-                            setFacePreview(true, 'Face registered and saved to database.', faceLastFrameB64, null);
-                            if (timer) { timer.textContent = 'Completed'; timer.className='text-xs mt-1 font-bold text-green-700'; }
-                            updateCreateAccountState();
-                        } else {
-                            faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
-                            setFacePreview(false, data.message || 'Face capture failed. Hold still and try again.', faceLastFrameB64, null);
-                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face not accepted</span><span class="text-xs text-red-600 block">' + (data.message || 'Try again.') + '</span></div></div>';
-                            faceStatus.classList.remove('hidden');
-                            startFacePreviewPolling();
-                        }
-                    } catch (e) {
-                        faceEnrollActive = true; faceAutoCaptureInProgress = false; faceStableSince = null;
-                        const em = (e && e.name === 'AbortError') ? 'Server timeout while saving face. Check Flask server.' : ((e && e.message) ? e.message : 'Network/server error while saving face.');
-                        setFacePreview(false, 'Save failed: ' + em, faceLastFrameB64, null);
-                        faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face not saved</span><span class="text-xs text-red-600 block">' + em + '. Open this page from Flask server URL (http://10.11.61.37:5000), not local file. Also restart Flask after code update.</span></div></div>';
-                        faceStatus.classList.remove('hidden');
-                        startFacePreviewPolling();
-                    }
-                }
-
                 async function pollFacePreviewOnce() {
-                    if (!faceEnrollActive || faceAutoCaptureInProgress) return;
+                    if (faceCaptureConfirmed || faceCapturedB64 || faceAutoCaptureInProgress) return;
                     try {
                         const b64 = await fetchLiveFrame();
                         faceLastFrameB64 = b64;
                         const analysis = await analyzeLiveFrame(b64);
                         const ok = !!analysis.ok;
                         const msg = analysis.message || (ok ? 'Face detected' : 'Face not ready');
-                        if (ok) { if (!faceStableSince) faceStableSince = Date.now(); }
-                        else { faceStableSince = null; }
                         setFacePreview(ok, msg, b64, analysis);
-                        if (ok && faceStableSince && (Date.now() - faceStableSince >= FACE_STABLE_MS)) {
-                            await autoCaptureAndEnroll();
+
+                        if (!faceEnrollActive) return;
+                        if (!ok) {
+                            faceStableSince = null;
+                            lastFaceBox = null;
+                            return;
+                        }
+
+                        const box = analysis.box;
+                        if (box) {
+                            if (lastFaceBox) {
+                                const dx = Math.abs((box.x + box.w / 2) - (lastFaceBox.x + lastFaceBox.w / 2));
+                                const dy = Math.abs((box.y + box.h / 2) - (lastFaceBox.y + lastFaceBox.h / 2));
+                                const moveLimit = Math.max(12, box.w * 0.08);
+                                if (dx > moveLimit || dy > moveLimit) {
+                                    faceStableSince = null;
+                                }
+                            }
+                            lastFaceBox = box;
+                        }
+
+                        if (!faceStableSince) {
+                            faceStableSince = Date.now();
+                            lastFaceBox = box;
+                        }
+                        const elapsed = Date.now() - faceStableSince;
+                        if (elapsed >= FACE_STABLE_MS) {
+                            await submitAutomaticFaceCapture(b64);
                         }
                     } catch (e) {
                         faceStableSince = null;
+                        lastFaceBox = null;
                         const em = (e && e.message) ? e.message : 'Cannot read live camera frame.';
                         setFacePreview(false, em, null, null);
                         const timer = document.getElementById('face-timer');
                         if (timer) {
-                            timer.textContent = em.includes('Cannot reach camera') ? 'Camera not reachable. Check ESP32-CAM power/WiFi/IP.' : 'Preview error. Check server/camera.';
+                            timer.textContent = em.includes('camera') || em.includes('Camera') ? 'Camera not reachable. Check Android phone, WiFi, and credentials.' : 'Preview error. Check server/camera.';
                             timer.className='text-xs mt-1 font-semibold text-red-700';
                         }
                     }
@@ -779,26 +923,146 @@
                     facePreviewTimer = setInterval(pollFacePreviewOnce, 700);
                 }
 
+                async function submitAutomaticFaceCapture(frameB64) {
+                    if (faceAutoCaptureInProgress || faceCaptureConfirmed) return;
+                    faceAutoCaptureInProgress = true;
+                    stopFacePreviewPolling();
+                    setFacePreview(true, 'Face position stable. Capturing automatically...', frameB64, null);
+                    const timer = document.getElementById('face-timer');
+                    if (timer) timer.textContent = 'Extracting face embedding...';
+
+                    const name = document.querySelector('input[name="name"]')?.value || '';
+                    const enrollEmail = (document.getElementById('email-input')?.value || '').trim().toLowerCase();
+                    const mobile = document.getElementById('mobile-input')?.value || '';
+                    const consent = document.getElementById('biometric_consent')?.checked === true;
+
+                    if (!name.trim() || !enrollEmail || !mobile.trim()) {
+                        faceAutoCaptureInProgress = false;
+                        setFacePreview(false, 'Enter name, email, and mobile before automatic capture.', frameB64, null);
+                        startFacePreviewPolling();
+                        return;
+                    }
+                    if (!consent) {
+                        faceAutoCaptureInProgress = false;
+                        setFacePreview(false, 'Biometric consent is required before automatic capture.', frameB64, null);
+                        startFacePreviewPolling();
+                        return;
+                    }
+                    if (!faceEnrollmentToken) {
+                        faceAutoCaptureInProgress = false;
+                        faceEnrollActive = false;
+                        stopFacePreviewPolling();
+                        setFacePreview(false, 'Face enrollment session expired. Start registration again.', frameB64, null);
+                        addFaceBtn.classList.remove('hidden');
+                        addFaceBtn.disabled = false;
+                        addFaceBtn.innerHTML = '+ {{ t.register_face }}';
+                        faceStatus.innerHTML = '<div class="p-3 rounded-xl bg-amber-50 border border-amber-200"><span class="text-sm font-semibold text-amber-800">Face session expired. Click "Register New Face" to start again.</span></div>';
+                        faceStatus.classList.remove('hidden');
+                        return;
+                    }
+
+                    try {
+                        const response = await fetch('/api/face/enroll_capture', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            credentials: 'same-origin',
+                            body: JSON.stringify({
+                                email: enrollEmail,
+                                enrollment_token: faceEnrollmentToken,
+                                image_base64: frameB64,
+                                biometric_consent: true,
+                                name: name,
+                                mobile: mobile
+                            })
+                        });
+                        const data = await response.json();
+                        if (!response.ok || !data.success) {
+                            faceAutoCaptureInProgress = false;
+                            faceStableSince = null;
+                            lastFaceBox = null;
+                            const msg = data.message || 'Automatic face capture failed.';
+                            setFacePreview(false, msg, frameB64, null);
+
+                            // Session expired/invalid: stop retry loop and let user restart cleanly.
+                            const sessionProblem = !data.conflict && /session expired|invalid|no active enrollment|click register again/i.test(msg);
+                            if (sessionProblem) {
+                                faceEnrollActive = false;
+                                faceEnrollmentToken = null;
+                                stopFacePreviewPolling();
+                                addFaceBtn.classList.remove('hidden');
+                                addFaceBtn.disabled = false;
+                                addFaceBtn.innerHTML = '+ {{ t.register_face }}';
+                                faceStatus.innerHTML = '<div class="p-3 rounded-xl bg-amber-50 border border-amber-200"><span class="text-sm font-semibold text-amber-800">Face session expired. Click "Register New Face" to start again.</span></div>';
+                                faceStatus.classList.remove('hidden');
+                                if (timer) timer.textContent = 'Session expired. Restart face registration.';
+                                return;
+                            }
+
+                            if (data.conflict) {
+                                if (timer) timer.textContent = 'This face is already registered.';
+                                // Keep session active for a different person only after explicit restart; stop looping.
+                                faceEnrollActive = false;
+                                faceEnrollmentToken = null;
+                                stopFacePreviewPolling();
+                                addFaceBtn.classList.remove('hidden');
+                                addFaceBtn.disabled = false;
+                                addFaceBtn.innerHTML = '+ {{ t.register_face }}';
+                                return;
+                            }
+                            startFacePreviewPolling();
+                            return;
+                        }
+
+                        faceCaptureConfirmed = true;
+                        faceAdded = true;
+                        faceAddedInput.value = 'true';
+                        faceEnrollmentToken = null;
+                        setFacePreview(true, 'Face registered successfully. No photograph was stored.', frameB64, null);
+                        if (timer) timer.textContent = 'Automatic face registration complete.';
+                        faceStatus.innerHTML = '<div class="p-3 rounded-xl bg-green-50 border border-green-200"><span class="text-sm font-bold text-green-700">Face Registered Successfully</span></div>';
+                        faceStatus.classList.remove('hidden');
+                        updateCreateAccountState();
+                    } catch (error) {
+                        faceAutoCaptureInProgress = false;
+                        faceStableSince = null;
+                        setFacePreview(false, 'Server could not confirm the face registration.', frameB64, null);
+                        startFacePreviewPolling();
+                    }
+                }
+
                 async function startFaceEnrollment() {
+                    const email = document.getElementById('email-input').value;
+                    if (!email) { alert('Please enter your email address first'); return; }
+                    const name = document.querySelector('input[name="name"]')?.value || '';
+                    const mobile = document.getElementById('mobile-input')?.value || '';
+                    const consent = document.getElementById('biometric_consent')?.checked === true;
+                    if (!name.trim()) { alert('Please enter your full name first'); return; }
+                    if (!mobile.trim()) { alert('Please enter your mobile number first'); return; }
+                    if (!consent) {
+                        alert('Please provide biometric capture consent before automatic face registration.');
+                        document.getElementById('biometric_consent')?.focus();
+                        return;
+                    }
+                    openCameraLogin();
+                }
+
+                async function beginFaceEnrollment() {
                     const email = document.getElementById('email-input').value;
                     if (!email) { alert('Please enter your email address first'); return; }
                     addFaceBtn.disabled = true;
                     addFaceBtn.innerHTML = '<svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg> Starting live camera...';
                     try {
-                        const cfg = await loadFaceCameraConfig();
-                        if (!cfg.ready) {
-                            // still try; maybe user gave local IP? show message
-                        }
                         const response = await fetch('/api/face/enroll_request', {
                             method: 'POST', headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+                            credentials: 'same-origin',
                             body: JSON.stringify({ email: email })
                         });
                         const data = await response.json();
                         if (data.status === 'success') {
                             faceEnrollmentToken = data.enrollment_token || null;
-                            faceEnrollActive = true; faceStableSince = null; faceLastFrameB64 = null; faceAutoCaptureInProgress = false;
+                            faceEnrollActive = true; faceStableSince = null; faceLastFrameB64 = null; faceAutoCaptureInProgress = false; faceCaptureConfirmed = false; faceCapturedB64 = null; lastFaceBox = null;
                             addFaceBtn.classList.add('hidden');
-                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200"><div><span class="text-sm font-medium text-amber-700">Live camera active. Look at ENTRY camera.</span><span class="text-xs text-amber-600 block">Keep one face centered. Green box = good. Auto-capture after 2 seconds stable.</span></div></div>';
+                            faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200"><div><span class="text-sm font-medium text-amber-700">Entry camera ready.</span><span class="text-xs text-amber-600 block">Position one centered face in the frame. Capture will start after 1.5 seconds of stability.</span></div></div>';
                             faceStatus.classList.remove('hidden');
                             startFacePreviewPolling();
                         } else {
@@ -807,7 +1071,7 @@
                     } catch (error) {
                         faceStatus.innerHTML = '<div class="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200"><div><span class="text-sm font-bold text-red-700">Face Enrollment Failed</span><span class="text-xs text-red-600 block">' + (error.message || 'Check server/camera.') + '</span></div></div>';
                         faceStatus.classList.remove('hidden');
-                        addFaceBtn.classList.remove('hidden'); addFaceBtn.disabled = false; addFaceBtn.innerHTML = '+ {{ t.register_face }} (Live Auto Capture)';
+                        addFaceBtn.classList.remove('hidden'); addFaceBtn.disabled = false; addFaceBtn.innerHTML = '+ {{ t.register_face }}';
                     }
                 }
 
@@ -815,52 +1079,8 @@
                     addFaceBtn.disabled = false; // allow click; handler validates email/server state
                     addFaceBtn.addEventListener('click', async function() { await startFaceEnrollment(); });
                 }
-                const useIpBtn = document.getElementById('face-camera-use-ip');
-                if (useIpBtn) {
-                    useIpBtn.addEventListener('click', async function() {
-                        const ip = (document.getElementById('face-camera-ip')?.value || '').trim();
-                        if (!ip) { alert('Enter ESP32-CAM IP first (from Serial Monitor).'); return; }
-                        faceCameraConfig = {ready:true, ip_address: ip, stream_url: 'http://' + ip + '/stream', capture_url: 'http://' + ip + '/capture', device_id: 'ESP32CAM-ENTRY-MANUAL'};
-                        localStorage.setItem('face_cam_ip', ip);
-                        try { await fetch('/api/face/camera_ip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ip_address: ip})}); } catch(e) {}
-                        const urlText = document.getElementById('face-camera-url');
-                        if (urlText) urlText.textContent = 'Camera set manually: ' + ip;
-                        setFacePreview(false, 'Manual camera IP set. Loading live preview...', null, null);
-                        try { const b64 = await fetchLiveFrame(); faceLastFrameB64=b64; const analysis = await analyzeLiveFrame(b64); setFacePreview(!!analysis.ok,(analysis.message||'Live preview'),b64,analysis); } catch(e) { setFacePreview(false, (e&&e.message)?e.message:'Cannot read camera frame', null, null); }
-                    });
-                }
-                const savedIp = localStorage.getItem('face_cam_ip');
-                if (savedIp && document.getElementById('face-camera-ip')) {
-                    document.getElementById('face-camera-ip').value = savedIp;
-                }
-
-                // Load camera config on page load so preview box can show readiness
-                loadFaceCameraConfig().then(async (cfg) => {
-                    const savedIp = (localStorage.getItem('face_cam_ip') || '').trim();
-                    if (savedIp) { try { await fetch('/api/face/camera_ip', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ip_address: savedIp})}); } catch(e) {} }
-                    else if (cfg && cfg.ip_address) { localStorage.setItem('face_cam_ip', cfg.ip_address); const inp=document.getElementById('face-camera-ip'); if(inp && !inp.value) inp.value=cfg.ip_address; }
-                });
-                // passive preview when not enrolling (show live frames in preview section)
-                setInterval(async () => {
-                    if (faceEnrollActive || faceAutoCaptureInProgress) return;
-                    if (!faceCameraConfig.ready) { await loadFaceCameraConfig(); if (!faceCameraConfig.ready) return; }
-                    try {
-                        const b64 = await fetchLiveFrame();
-                        faceLastFrameB64 = b64;
-                        const analysis = await analyzeLiveFrame(b64);
-                        // show preview but do not auto-capture unless enrollment active
-                        setFacePreview(!!analysis.ok, (analysis.message || 'Live camera preview') + ' (Click {{ t.register_face }} to auto-capture)', b64, analysis);
-                        const urlText = document.getElementById('face-camera-url');
-                        if (urlText && faceCameraConfig && faceCameraConfig.ip_address) urlText.textContent = 'Camera: ' + faceCameraConfig.ip_address + ' (live)';
-                    } catch (e) {
-                        // show camera issue in preview area for visibility
-                        const msg = (e && e.message) ? e.message : 'Cannot read live camera frame.';
-                        const m = document.getElementById('face-preview-msg');
-                        if (m && !faceEnrollActive) { m.textContent = msg; m.className = 'mt-2 text-xs font-semibold text-red-600'; }
-                        const timer = document.getElementById('face-timer');
-                        if (timer && !faceEnrollActive) { timer.textContent = 'Auto camera config active. If IP changed, enter new IP and click Use IP.'; timer.className='text-xs mt-1 font-semibold text-slate-600'; }
-                    }
-                }, 1500);
+                document.getElementById('camera-login-cancel')?.addEventListener('click', closeCameraLogin);
+                document.getElementById('camera-login-connect')?.addEventListener('click', connectEntryCamera);
 
                 // Simulation mode for presentation when hardware is not available
                 async function simulateFingerprintEnrollment() {

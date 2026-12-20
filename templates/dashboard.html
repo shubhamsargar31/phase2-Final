@@ -33,7 +33,7 @@
 <body class="dash-bg min-h-screen">
     <nav class="sticky top-0 z-50 bg-gradient-to-r from-slate-900 via-blue-900 to-cyan-800 text-white shadow-xl backdrop-blur-md scroll-wrap">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-16">
+            <div class="flex items-center justify-between min-h-16 py-2 gap-2 flex-wrap">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center border border-white/20">
                         <svg class="w-5 h-5 text-cyan-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -45,13 +45,17 @@
                         <p class="text-xs text-cyan-200/70 -mt-0.5">{{ t.app_tagline }}</p>
                     </div>
                 </div>
-                <div class="flex items-center gap-4">
-                    <form method="get" action="{{ url_for('set_language', lang=current_lang) }}" class="px-2 py-1 rounded-lg bg-white/10 border border-white/20">
-                        <input type="hidden" name="next" value="{{ request.full_path }}">
-                        <select name="lang" onchange="this.form.action=this.form.action.replace(/\/[^\/]*$/,'/'+this.value); this.form.submit()" class="bg-transparent text-[11px] text-white outline-none">
+                <div class="flex items-center gap-2 sm:gap-4 flex-wrap justify-end">
+                    <div class="flex items-center gap-2 px-2 py-1 rounded-lg bg-white/10 border border-white/20">
+                        <label for="lang-select" class="text-[11px] text-cyan-100 font-semibold hidden sm:inline">{{ t.language }}</label>
+                        <select id="lang-select" name="lang" aria-label="{{ t.language }}" class="bg-transparent text-[11px] sm:text-xs text-white outline-none min-w-[88px]">
                             {% for code in supported_langs %}<option value="{{ code }}" {% if current_lang==code %}selected{% endif %} class="text-slate-800">{{ lang_names[code] }}</option>{% endfor %}
                         </select>
-                    </form>
+                    </div>
+                    <button id="voice-toggle-btn" type="button" onclick="toggleVoiceAnnouncements()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold bg-white/10 hover:bg-white/20 border border-white/20 transition" aria-pressed="false" aria-label="Enable voice announcements" title="Enable voice announcements">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072M18.364 5.636a9 9 0 010 12.728M11 5l-4 4H4v6h3l4 4V5z"/></svg>
+                        <span id="voice-toggle-label">Voice Off</span>
+                    </button>
                     <div class="flex items-center gap-2">
                         <div class="w-9 h-9 rounded-full bg-cyan-500/20 border border-cyan-300/30 flex items-center justify-center font-bold text-sm">
                             {{ (user.name if user else '?')[:1]|upper }}
@@ -71,27 +75,40 @@
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
                 {% for category, message in messages %}
-                    <div class="mb-5 p-4 rounded-2xl text-sm flex items-center gap-3 {% if category == 'success' %}bg-emerald-50 text-emerald-800 border border-emerald-200{% elif category == 'error' %}bg-red-50 text-red-800 border border-red-200{% else %}bg-sky-50 text-sky-800 border border-sky-200{% endif %}">
-                        {{ message }}
+                    <div class="mb-5 p-4 rounded-2xl text-sm flex items-center justify-between gap-3 flash-message {% if category == 'success' %}bg-emerald-50 text-emerald-800 border border-emerald-200{% elif category == 'error' %}bg-red-50 text-red-800 border border-red-200{% else %}bg-sky-50 text-sky-800 border border-sky-200{% endif %}" data-flash-category="{{ category }}" data-flash-message="{{ message }}">
+                        <span>{{ message }}</span>
+                        <button type="button" class="flash-listen-btn shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-current/20 text-xs font-semibold hover:bg-black/5 transition" aria-label="Listen">
+                            <span data-i18n="listen">Listen</span>
+                        </button>
                     </div>
                 {% endfor %}
             {% endif %}
         {% endwith %}
 
         {% if insufficient_funds %}
-            <div class="mb-5 bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start gap-3">
-                <svg class="w-6 h-6 text-red-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div id="insufficient-banner" class="mb-5 bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start gap-3" data-balance="{{ '%.2f'|format(wallet_balance|default(0.0)) }}" data-min-balance="{{ '%.2f'|format(min_balance|default(50)) }}">
+                <svg class="w-6 h-6 text-red-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                 </svg>
-                <div>
+                <div class="flex-1">
                     <p class="font-bold text-red-800">{{ t.insufficient_funds }}</p>
-                    <p class="text-red-700 text-sm mt-0.5">
-                        Your wallet balance is &#8377;{{ "%.2f"|format(wallet_balance|default(0.0)) }}, below the minimum required
-                        &#8377;{{ "%.2f"|format(min_balance|default(50)) }}. Please recharge your wallet &mdash; the gate will not open until you do.
+                    <p class="text-red-700 text-sm mt-0.5" id="insufficient-banner-text">
+                        {{ t.insufficient_funds_msg.format(balance="%.2f"|format(wallet_balance|default(0.0)), min_balance="%.2f"|format(min_balance|default(50))) }}
                     </p>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        <button type="button" onclick="announceInsufficientFunds()" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition" aria-label="Listen to alert">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072M11 5l-4 4H4v6h3l4 4V5z"/></svg>
+                            <span data-i18n="listen">Listen</span>
+                        </button>
+                        <button type="button" onclick="stopAnnouncement()" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-white text-red-700 border border-red-200 text-sm font-semibold hover:bg-red-100 transition" aria-label="Stop announcement">
+                            <span data-i18n="stop">Stop</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         {% endif %}
+
+        <div id="voice-status" class="sr-only" aria-live="polite"></div>
 
         <div class="mb-8 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -108,7 +125,7 @@
                     </div>
                     <div>
                         <p class="text-xs uppercase tracking-wider opacity-85 font-bold">🚆 {{ t.journey_in_progress }}</p>
-                        <p class="text-2xl font-extrabold mt-0.5">{{ t.boarded_at.format(station=(active_travel.from_station or '')) }}</p>
+                        <p class="text-2xl font-extrabold mt-0.5 cursor-help" tabindex="0" data-tts-key="entry_station" data-station="{{ active_travel.from_station or '' }}">{{ t.boarded_at.format(station=(active_travel.from_station or '')) }}</p>
                         <p class="text-sm opacity-90 mt-0.5">{{ t.since.format(time=(active_travel.entry_time or '')) }}</p>
                     </div>
                 </div>
@@ -151,7 +168,7 @@
                         <!-- Balance Display -->
                         <div class="mb-6">
                             <p class="text-sm text-slate-400 mb-1">{{ t.available_balance }}</p>
-                            <p id="wallet-balance" class="text-4xl font-extrabold tracking-tight">₹{{ "%.2f"|format(wallet.balance if wallet else 0.0) }}</p>
+                            <p id="wallet-balance" class="text-4xl font-extrabold tracking-tight cursor-help" tabindex="0" data-tts-key="balance" data-balance="{{ '%.2f'|format(wallet.balance if wallet else 0.0) }}">₹{{ "%.2f"|format(wallet.balance if wallet else 0.0) }}</p>
                             <p class="text-xs text-slate-500 mt-1">Min. balance required: ₹50</p>
                         </div>
 
@@ -379,9 +396,9 @@
                                 <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
                                     <div class="flex items-center justify-between mb-1">
                                         <div class="flex items-center gap-2 flex-wrap">
-                                            <span class="text-sm font-bold text-blue-700">{{ t.from_station or '?' }}</span>
+                                            <span class="text-sm font-bold text-blue-700 cursor-help" tabindex="0" data-tts-key="station_from" data-station="{{ t.from_station or '' }}">{{ t.from_station or '?' }}</span>
                                             <span class="text-slate-400 text-xs">&rarr;</span>
-                                            <span class="text-sm font-bold text-red-700">{{ t.to_station or '-' }}</span>
+                                            <span class="text-sm font-bold text-red-700 cursor-help" tabindex="0" data-tts-key="station_to" data-station="{{ t.to_station or '' }}">{{ t.to_station or '-' }}</span>
                                         </div>
                                         {% if t.status == 'IN_PROGRESS' %}
                                             <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-700 animate-pulse">{{ t.travelling }}</span>
@@ -472,6 +489,421 @@
         setInterval(checkHardwareStatus, 5000);
         checkHardwareStatus();
 
+        // ==================== MULTILINGUAL TTS (R5) ====================
+        const QTICK_I18N = {
+            en: {
+                languageName: 'English', voiceOn: 'Voice On', voiceOff: 'Voice Off', listen: 'Listen', stop: 'Stop',
+                enableVoice: 'Enable voice announcements', voiceEnabled: 'Voice announcements enabled.',
+                voiceUnsupported: 'Voice announcements are not supported in this browser.', voiceUnavailable: 'A voice for the selected language is not available on this device. The message is shown on screen.',
+                insufficient_funds: 'Insufficient Funds',
+                insufficient_funds_msg: ({balance, minBalance}) => `Your wallet balance is rupees ${balance}, which is below the minimum required rupees ${minBalance}. Please recharge your wallet. The gate will not open until you recharge.`,
+                access_denied: 'Access Denied',
+                access_denied_msg: ({reason, message}) => message || `Access denied. ${reason || 'Please check your account.'}`,
+                entry_success: ({station}) => station ? `Entry successful at ${station}. Have a safe journey.` : 'Entry successful. Have a safe journey.',
+                exit_success: ({station, fare, balance}) => {
+                    let m = station ? `Exit successful at ${station}.` : 'Exit successful.';
+                    if (fare) m += ` Fare deducted rupees ${fare}.`;
+                    if (balance) m += ` Remaining balance rupees ${balance}.`;
+                    return m;
+                },
+                journey_completed: ({fromStation, toStation, fare, balance}) => {
+                    let m = `Journey completed`;
+                    if (fromStation || toStation) m += ` from ${fromStation || 'start'} to ${toStation || 'destination'}`;
+                    m += '.';
+                    if (fare) m += ` Fare rupees ${fare}.`;
+                    if (balance) m += ` Remaining balance rupees ${balance}.`;
+                    return m;
+                },
+                recharge_success: ({amount, balance}) => {
+                    let m = amount ? `Wallet recharged successfully with rupees ${amount}.` : 'Wallet recharged successfully.';
+                    if (balance) m += ` Current balance rupees ${balance}.`;
+                    return m;
+                },
+                transaction_success: ({amount}) => amount ? `Transaction successful. Amount rupees ${amount}.` : 'Transaction successful.',
+                generic_error: 'Something went wrong. Please try again.',
+                no_active_journey: 'No active journey found.'
+            },
+            hi: {
+                languageName: 'हिन्दी', voiceOn: 'आवाज़ चालू', voiceOff: 'आवाज़ बंद', listen: 'सुनें', stop: 'रोकें',
+                enableVoice: 'आवाज़ सूचना चालू करें', voiceEnabled: 'आवाज़ सूचनाएँ चालू हैं।',
+                voiceUnsupported: 'इस ब्राउज़र में आवाज़ सुविधा उपलब्ध नहीं है।', voiceUnavailable: 'इस डिवाइस पर चुनी हुई भाषा की आवाज़ उपलब्ध नहीं है। संदेश स्क्रीन पर दिखाया गया है।',
+                insufficient_funds: 'पर्याप्त बैलेंस नहीं है',
+                insufficient_funds_msg: ({balance, minBalance}) => `आपके वॉलेट में ${balance} रुपये हैं, जो न्यूनतम आवश्यक ${minBalance} रुपये से कम है। कृपया अपना वॉलेट रिचार्ज करें। रिचार्ज होने तक गेट नहीं खुलेगा।`,
+                access_denied: 'प्रवेश अस्वीकृत',
+                access_denied_msg: ({reason, message}) => message || `प्रवेश अस्वीकृत। ${reason || 'कृपया अपना खाता जांचें।'}`,
+                entry_success: ({station}) => station ? `${station} पर प्रवेश सफल रहा। आपकी यात्रा शुभ हो।` : 'प्रवेश सफल रहा। आपकी यात्रा शुभ हो।',
+                exit_success: ({station, fare, balance}) => {
+                    let m = station ? `${station} पर निकास सफल रहा।` : 'निकास सफल रहा।';
+                    if (fare) m += ` किराया ${fare} रुपये काटा गया।`;
+                    if (balance) m += ` शेष बैलेंस ${balance} रुपये है।`;
+                    return m;
+                },
+                journey_completed: ({fromStation, toStation, fare, balance}) => {
+                    let m = `यात्रा पूरी हुई`;
+                    if (fromStation || toStation) m += `, ${fromStation || 'प्रारंभ'} से ${toStation || 'गंतव्य'} तक`;
+                    m += '।';
+                    if (fare) m += ` किराया ${fare} रुपये।`;
+                    if (balance) m += ` शेष बैलेंस ${balance} रुपये है।`;
+                    return m;
+                },
+                recharge_success: ({amount, balance}) => {
+                    let m = amount ? `वॉलेट में ${amount} रुपये सफलतापूर्वक रिचार्ज हो गए हैं।` : 'वॉलेट सफलतापूर्वक रिचार्ज हो गया है।';
+                    if (balance) m += ` वर्तमान बैलेंस ${balance} रुपये है।`;
+                    return m;
+                },
+                transaction_success: ({amount}) => amount ? `लेन-देन सफल रहा। राशि ${amount} रुपये।` : 'लेन-देन सफल रहा।',
+                generic_error: 'कुछ गलत हो गया। कृपया फिर से कोशिश करें।',
+                no_active_journey: 'कोई सक्रिय यात्रा नहीं मिली।'
+            },
+            te: {
+                languageName: 'తెలుగు', voiceOn: 'వాయిస్ ఆన్', voiceOff: 'వాయిస్ ఆఫ్', listen: 'వినండి', stop: 'ఆపండి',
+                enableVoice: 'వాయిస్ ప్రకటనలను ప్రారంభించండి', voiceEnabled: 'వాయిస్ ప్రకటనలు ప్రారంభించబడ్డాయి.',
+                voiceUnsupported: 'ఈ బ్రౌజర్‌లో వాయిస్ ప్రకటనలు అందుబాటులో లేవు.', voiceUnavailable: 'ఎంచుకున్న భాషకు వాయిస్ ఈ పరికరంలో అందుబాటులో లేదు. సందేశం స్క్రీన్‌పై చూపబడింది.',
+                insufficient_funds: 'వాలెట్ బ్యాలెన్స్ సరిపోదు',
+                insufficient_funds_msg: ({balance, minBalance}) => `మీ వాలెట్ బ్యాలెన్స్ ${balance} రూపాయలు ఉంది. ఇది కనీస అవసరమైన ${minBalance} రూపాయల కంటే తక్కువ. దయచేసి మీ వాలెట్‌ను రీఛార్జ్ చేయండి. రీఛార్జ్ చేసే వరకు గేట్ తెరుచుకోదు.`,
+                access_denied: 'ప్రవేశం నిరాకరించబడింది',
+                access_denied_msg: ({reason, message}) => message || `ప్రవేశం నిరాకరించబడింది. ${reason || 'దయచేసి మీ ఖాతాను తనిఖీ చేయండి.'}`,
+                entry_success: ({station}) => station ? `${station} వద్ద ప్రవేశం విజయవంతమైంది. మీ ప్రయాణం సురక్షితంగా ఉండాలి.` : 'ప్రవేశం విజయవంతమైంది. మీ ప్రయాణం సురక్షితంగా ఉండాలి.',
+                exit_success: ({station, fare, balance}) => {
+                    let m = station ? `${station} వద్ద నిష్క్రమణ విజయవంతమైంది.` : 'నిష్క్రమణ విజయవంతమైంది.';
+                    if (fare) m += ` ఛార్జీ ${fare} రూపాయలు తీసుకోబడింది.`;
+                    if (balance) m += ` మిగిలిన బ్యాలెన్స్ ${balance} రూపాయలు.`;
+                    return m;
+                },
+                journey_completed: ({fromStation, toStation, fare, balance}) => {
+                    let m = `ప్రయాణం పూర్తైంది`;
+                    if (fromStation || toStation) m += `, ${fromStation || 'ప్రారంభం'} నుండి ${toStation || 'గమ్యం'} వరకు`;
+                    m += '.';
+                    if (fare) m += ` ఛార్జీ ${fare} రూపాయలు.`;
+                    if (balance) m += ` మిగిలిన బ్యాలెన్స్ ${balance} రూపాయలు.`;
+                    return m;
+                },
+                recharge_success: ({amount, balance}) => {
+                    let m = amount ? `వాలెట్‌లో ${amount} రూపాయలు విజయవంతంగా రీఛార్జ్ అయ్యాయి.` : 'వాలెట్ విజయవంతంగా రీఛార్జ్ అయింది.';
+                    if (balance) m += ` ప్రస్తుత బ్యాలెన్స్ ${balance} రూపాయలు.`;
+                    return m;
+                },
+                transaction_success: ({amount}) => amount ? `లావాదేవీ విజయవంతమైంది. మొత్తం ${amount} రూపాయలు.` : 'లావాదేవీ విజయవంతమైంది.',
+                generic_error: 'ఏదో తప్పు జరిగింది. దయచేసి మళ్లీ ప్రయత్నించండి.',
+                no_active_journey: 'క్రియాశీల ప్రయాణం కనబడలేదు.'
+            }
+        };
+
+        const TTS_LANG_CODES = { en: 'en-IN', hi: 'hi-IN', te: 'te-IN' };
+        const TTS_STORAGE_KEY = 'qtick_lang';
+        const TTS_ENABLED_KEY = 'qtick_voice_enabled';
+        const TTS_LAST_EVENT_KEY = 'qtick_last_tts_event';
+        let ttsVoices = [];
+        let ttsCurrentUtterance = null;
+
+        function getLang() {
+            const saved = localStorage.getItem(TTS_STORAGE_KEY);
+            if (saved && QTICK_I18N[saved]) return saved;
+            const serverLang = {{ current_lang|tojson }};
+            return QTICK_I18N[serverLang] ? serverLang : 'en';
+        }
+        function getTtsLangCode(lang) { return TTS_LANG_CODES[lang] || 'en-IN'; }
+        function ttsDict() { return QTICK_I18N[getLang()] || QTICK_I18N.en; }
+        function ttsText(key, params) {
+            const d = ttsDict();
+            const v = d[key];
+            if (typeof v === 'function') return v(params || {});
+            return v || (QTICK_I18N.en[key] && (typeof QTICK_I18N.en[key] === 'function' ? QTICK_I18N.en[key](params||{}) : QTICK_I18N.en[key])) || key;
+        }
+        function isVoiceEnabled() { return localStorage.getItem(TTS_ENABLED_KEY) === 'true'; }
+        function setVoiceEnabled(v) { localStorage.setItem(TTS_ENABLED_KEY, v ? 'true' : 'false'); updateVoiceToggleUI(); }
+        function updateVoiceToggleUI() {
+            const btn = document.getElementById('voice-toggle-btn');
+            const label = document.getElementById('voice-toggle-label');
+            if (!btn || !label) return;
+            const on = isVoiceEnabled();
+            label.textContent = on ? ttsText('voiceOn') : ttsText('voiceOff');
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            btn.setAttribute('aria-label', on ? ttsText('voiceOn') : ttsText('enableVoice'));
+            btn.title = on ? ttsText('voiceOn') : ttsText('enableVoice');
+            btn.classList.toggle('bg-emerald-500/30', on);
+            btn.classList.toggle('border-emerald-300/50', on);
+        }
+        function setVoiceStatus(msg) {
+            const el = document.getElementById('voice-status');
+            if (el) el.textContent = msg || '';
+        }
+
+        function loadVoices() {
+            if (!('speechSynthesis' in window)) return [];
+            ttsVoices = window.speechSynthesis.getVoices() || [];
+            return ttsVoices;
+        }
+        function waitForVoices(timeoutMs = 1500) {
+            return new Promise((resolve) => {
+                if (!('speechSynthesis' in window)) return resolve([]);
+                const existing = loadVoices();
+                if (existing.length) return resolve(existing);
+                let done = false;
+                const finish = () => { if (done) return; done = true; window.speechSynthesis.onvoiceschanged = null; resolve(loadVoices()); };
+                window.speechSynthesis.onvoiceschanged = finish;
+                setTimeout(finish, timeoutMs);
+            });
+        }
+        function pickVoice(lang) {
+            const voices = loadVoices();
+            const target = getTtsLangCode(lang).toLowerCase(); // e.g. te-in
+            const base = lang.toLowerCase();
+            // Exact match (te-IN)
+            let v = voices.find(x => (x.lang || '').toLowerCase() === target);
+            if (v) return v;
+            // Prefix match (te, te_IN, te-IN)
+            v = voices.find(x => (x.lang || '').toLowerCase().replace('_','-').startsWith(base));
+            if (v) return v;
+            // Special case: some browsers expose hi as hi-IN only; te may be absent
+            return null;
+        }
+
+        function stopAnnouncement() {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+            ttsCurrentUtterance = null;
+            setVoiceStatus('');
+        }
+
+        async function speakText(text, opts = {}) {
+            const lang = opts.lang || getLang();
+            const force = !!opts.force;
+            if (!text) return { ok: false, reason: 'empty' };
+            if (!force && !isVoiceEnabled()) {
+                setVoiceStatus(ttsText('enableVoice'));
+                return { ok: false, reason: 'disabled' };
+            }
+            if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+                setVoiceStatus(ttsText('voiceUnsupported'));
+                showVoiceNotice(ttsText('voiceUnsupported'));
+                return { ok: false, reason: 'unsupported' };
+            }
+            await waitForVoices();
+            const voice = pickVoice(lang);
+            if (!voice) {
+                // Do NOT fall back to an unrelated language voice.
+                setVoiceStatus(ttsText('voiceUnavailable'));
+                showVoiceNotice(ttsText('voiceUnavailable'));
+                return { ok: false, reason: 'no-voice' };
+            }
+            try {
+                window.speechSynthesis.cancel();
+                const u = new SpeechSynthesisUtterance(text);
+                ttsCurrentUtterance = u;
+                u.lang = getTtsLangCode(lang);
+                u.voice = voice;
+                u.rate = 0.95;
+                u.pitch = 1;
+                u.volume = 1;
+                u.onstart = () => setVoiceStatus('Speaking...');
+                u.onend = () => { if (ttsCurrentUtterance === u) ttsCurrentUtterance = null; setVoiceStatus(''); };
+                u.onerror = () => { if (ttsCurrentUtterance === u) ttsCurrentUtterance = null; };
+                window.speechSynthesis.speak(u);
+                return { ok: true };
+            } catch (e) {
+                console.error('TTS error', e);
+                setVoiceStatus(ttsText('voiceUnsupported'));
+                return { ok: false, reason: 'error' };
+            }
+        }
+
+        function showVoiceNotice(msg) {
+            // Small non-blocking notice near top (reuses/creates)
+            let el = document.getElementById('voice-notice');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'voice-notice';
+                el.className = 'mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm';
+                const main = document.getElementById('main-content');
+                if (main) main.insertBefore(el, main.children[1] || null);
+            }
+            el.textContent = msg;
+            el.classList.remove('hidden');
+        }
+
+        async function toggleVoiceAnnouncements() {
+            if (!('speechSynthesis' in window)) { showVoiceNotice(ttsText('voiceUnsupported')); return; }
+            if (isVoiceEnabled()) {
+                setVoiceEnabled(false);
+                stopAnnouncement();
+                return;
+            }
+            // User gesture: enable and speak a short confirmation in selected language.
+            setVoiceEnabled(true);
+            await speakText(ttsText('voiceEnabled'), { force: true });
+        }
+
+        function announce(key, params, opts = {}) {
+            const text = ttsText(key, params);
+            // Deduplicate: avoid repeating same event on refresh/poll
+            const dedupeKey = opts.dedupeKey;
+            if (dedupeKey && !opts.force) {
+                const last = sessionStorage.getItem(TTS_LAST_EVENT_KEY);
+                if (last === dedupeKey) return Promise.resolve({ ok: false, reason: 'duplicate' });
+            }
+            return speakText(text, opts).then(res => {
+                if (res && res.ok && dedupeKey) sessionStorage.setItem(TTS_LAST_EVENT_KEY, dedupeKey);
+                return res;
+            });
+        }
+
+        function announceInsufficientFunds() {
+            const banner = document.getElementById('insufficient-banner');
+            const balance = banner ? (banner.dataset.balance || '0.00') : '{{ "%.2f"|format(wallet_balance|default(0.0)) }}';
+            const minBalance = banner ? (banner.dataset.minBalance || '50.00') : '{{ "%.2f"|format(min_balance|default(50)) }}';
+            return announce('insufficient_funds_msg', { balance, minBalance }, { force: true });
+        }
+
+        function warmupVoices() {
+            if (!('speechSynthesis' in window)) return;
+            try {
+                loadVoices();
+                // Some browsers load voices async.
+                window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+            } catch (e) {}
+        }
+
+        function syncLangSelection() {
+            const sel = document.getElementById('lang-select');
+            const serverLang = {{ current_lang|tojson }};
+            const stored = localStorage.getItem(TTS_STORAGE_KEY);
+            // If localStorage has a supported preference that differs from server session, sync server once.
+            if (stored && QTICK_I18N[stored] && stored !== serverLang) {
+                const url = new URL(window.location.href);
+                // avoid loops
+                if (url.searchParams.get('lang_sync') !== '1') {
+                    url.searchParams.set('lang_sync', '1');
+                    window.location.href = "{{ url_for('set_language', lang='__LANG__') }}".replace('__LANG__', encodeURIComponent(stored)) + '?next=' + encodeURIComponent(url.pathname + url.search);
+                    return;
+                }
+            }
+            // Persist current server language locally.
+            localStorage.setItem(TTS_STORAGE_KEY, serverLang);
+            if (sel) sel.value = serverLang;
+            updateVoiceToggleUI();
+            // Update listen/stop labels that use data-i18n
+            document.querySelectorAll('[data-i18n="listen"]').forEach(el => el.textContent = ttsText('listen'));
+            document.querySelectorAll('[data-i18n="stop"]').forEach(el => el.textContent = ttsText('stop'));
+            const vt = document.getElementById('voice-toggle-btn');
+            if (vt) vt.title = ttsText('enableVoice');
+        }
+
+        function onLanguageChange(newLang) {
+            if (!QTICK_I18N[newLang]) return;
+            localStorage.setItem(TTS_STORAGE_KEY, newLang);
+            // navigate to server-side language setter to update server-rendered text
+            const next = window.location.pathname + window.location.search;
+            window.location.href = "{{ url_for('set_language', lang='__LANG__') }}".replace('__LANG__', encodeURIComponent(newLang)) + '?next=' + encodeURIComponent(next);
+        }
+
+        function getHoverSpeechText(el) {
+            if (!el) return '';
+            const key = el.getAttribute('data-tts-key');
+            const lang = getLang();
+            const L = {
+                en: { balance: 'Available balance', rupees: 'rupees', entryStation: 'Entry station', exitStation: 'Exit station', fromStation: 'From station', toStation: 'To station' },
+                hi: { balance: '?????? ??????', rupees: '?????', entryStation: '?????? ??????', exitStation: '????? ??????', fromStation: '??????? ??????', toStation: '?????? ??????' },
+                te: { balance: '?????????? ???? ??????????', rupees: '???????', entryStation: '?????? ???????', exitStation: '????????? ???????', fromStation: '??????? ???????', toStation: '???? ???????' }
+            }[lang] || { balance: 'Available balance', rupees: 'rupees', entryStation: 'Entry station', exitStation: 'Exit station', fromStation: 'From station', toStation: 'To station' };
+            if (key === 'balance') {
+                const bal = el.getAttribute('data-balance') || (el.textContent || '').replace(/[^0-9.]/g,'');
+                return `${L.balance} ${bal} ${L.rupees}.`;
+            }
+            if (key === 'entry_station') {
+                const st = (el.getAttribute('data-station') || '').trim();
+                return st ? `${L.entryStation} ${st}.` : L.entryStation;
+            }
+            if (key === 'station_from') {
+                const st = (el.getAttribute('data-station') || '').trim();
+                return st ? `${L.fromStation} ${st}.` : L.fromStation;
+            }
+            if (key === 'station_to') {
+                const st = (el.getAttribute('data-station') || '').trim();
+                return st ? `${L.toStation} ${st}.` : L.toStation;
+            }
+            return (el.textContent || '').trim();
+        }
+
+        let lastHoverSpoken = { text: '', at: 0 };
+        function bindHoverSpeech(root) {
+            const scope = root || document;
+            const els = scope.querySelectorAll ? scope.querySelectorAll('[data-tts-key]') : [];
+            els.forEach(el => {
+                if (el.dataset.ttsBound === '1') return;
+                el.dataset.ttsBound = '1';
+                const handler = () => {
+                    const text = getHoverSpeechText(el);
+                    if (!text) return;
+                    const now = Date.now();
+                    if (lastHoverSpoken.text === text && (now - lastHoverSpoken.at) < 2000) return;
+                    lastHoverSpoken = { text, at: now };
+                    speakText(text, { force: true });
+                };
+                el.addEventListener('mouseenter', handler);
+                el.addEventListener('focus', handler);
+            });
+        }
+
+        function handleJourneyStateOnLoad() {
+            try {
+                const isTravelling = {{ (is_travelling|default(false))|tojson }};
+                const active = {{ active_travel|tojson if active_travel else 'null' }};
+                const travels = {{ travels|tojson }};
+                const balance = {{ wallet_balance|default(0.0)|tojson }};
+                const prevRaw = sessionStorage.getItem('qtick_journey_state');
+                const prev = prevRaw ? JSON.parse(prevRaw) : null;
+                const current = {
+                    travelling: !!isTravelling,
+                    activeId: active ? (active.id || active.entry_time || 'active') : null,
+                    lastCompletedId: (travels && travels.length) ? (travels.find(t => t.status === 'COMPLETED') ? (travels.find(t => t.status === 'COMPLETED').id || travels.find(t => t.status === 'COMPLETED').exit_time) : null) : null
+                };
+                sessionStorage.setItem('qtick_journey_state', JSON.stringify(current));
+
+                if (!prev) return; // first load in this tab/session - don't guess
+
+                // Entry detected: was not travelling -> now travelling
+                if (!prev.travelling && current.travelling && active) {
+                    const station = active.from_station || active.station_name || '';
+                    const key = 'entry:' + (current.activeId || station);
+                    if (sessionStorage.getItem(TTS_LAST_EVENT_KEY) !== key) {
+                        sessionStorage.setItem(TTS_LAST_EVENT_KEY, key);
+                        speakText(ttsText('entry_success', { station }), { force: false }).catch(() => {});
+                    }
+                    return;
+                }
+
+                // Exit/journey completion detected: was travelling -> now not travelling
+                if (prev.travelling && !current.travelling) {
+                    const lastCompleted = (travels || []).find(t => t.status === 'COMPLETED');
+                    if (lastCompleted) {
+                        const key = 'journey:' + (lastCompleted.id || lastCompleted.exit_time || 'completed');
+                        if (sessionStorage.getItem(TTS_LAST_EVENT_KEY) !== key) {
+                            sessionStorage.setItem(TTS_LAST_EVENT_KEY, key);
+                            const msg = ttsText('journey_completed', {
+                                fromStation: lastCompleted.from_station || '',
+                                toStation: lastCompleted.to_station || '',
+                                fare: (lastCompleted.fare !== undefined && lastCompleted.fare !== null) ? Number(lastCompleted.fare).toFixed(2) : '',
+                                balance: Number(balance).toFixed(2)
+                            });
+                            speakText(msg, { force: false }).catch(() => {});
+                        }
+                    } else {
+                        const key = 'journey:completed:unknown';
+                        if (sessionStorage.getItem(TTS_LAST_EVENT_KEY) !== key) {
+                            sessionStorage.setItem(TTS_LAST_EVENT_KEY, key);
+                            speakText(ttsText('journey_completed', { balance: Number(balance).toFixed(2) }), { force: false }).catch(() => {});
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error('Journey state TTS error', e);
+            }
+        }
+
+        // ==================== END TTS (R5) ====================
+
         // Payment handling functions
         let currentAmount = 0;
         let currentPaymentMethod = null;
@@ -494,19 +926,75 @@
         // Show the insufficient-funds popup whenever the balance is low (or no
         // wallet exists yet), on every visit to this page (not just the first).
         document.addEventListener('DOMContentLoaded', function() {
+            syncLangSelection();
+            warmupVoices();
+            const langSel = document.getElementById('lang-select');
+            if (langSel) langSel.addEventListener('change', function() { onLanguageChange(this.value); });
+
+            // Handle pending announcement (e.g. recharge success after reload)
+            try {
+                const pendingRaw = sessionStorage.getItem('qtick_pending_announcement');
+                if (pendingRaw) {
+                    sessionStorage.removeItem('qtick_pending_announcement');
+                    const p = JSON.parse(pendingRaw);
+                    if (p && p.type === 'recharge_success') {
+                        const msg = ttsText('recharge_success', { amount: p.amount, balance: (p.balance != null && p.balance !== '') ? Number(p.balance).toFixed(2) : '' });
+                        const dk = 'recharge:' + String(p.amount || '') + ':' + String(p.balance || '');
+                        // show a small visual banner too
+                        const banner = document.createElement('div');
+                        banner.className = 'mb-5 p-4 rounded-2xl text-sm flex items-center justify-between gap-3 bg-emerald-50 text-emerald-800 border border-emerald-200';
+                        banner.innerHTML = `<span>${esc(msg)}</span><button type="button" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 text-xs font-semibold hover:bg-emerald-100 transition" id="recharge-listen-btn">${esc(ttsText('listen'))}</button>`;
+                        const main = document.getElementById('main-content');
+                        const anchor = main ? main.querySelector('.mb-5') : null;
+                        if (main) main.insertBefore(banner, anchor);
+                        const lb = document.getElementById('recharge-listen-btn');
+                        if (lb) lb.addEventListener('click', () => speakText(msg, { force: true }));
+                        if (sessionStorage.getItem(TTS_LAST_EVENT_KEY) !== dk) {
+                            speakText(msg, { force: false }).then(r => { if (r && r.ok) sessionStorage.setItem(TTS_LAST_EVENT_KEY, dk); });
+                        }
+                    }
+                }
+            } catch (e) { console.error('pending announcement error', e); }
+
+            // Wire flash messages (listen buttons + auto-announce important ones)
+            document.querySelectorAll('.flash-message').forEach(el => {
+                const msg = el.dataset.flashMessage || '';
+                const cat = el.dataset.flashCategory || '';
+                const btn = el.querySelector('.flash-listen-btn');
+                if (btn) btn.addEventListener('click', () => speakText(msg, { force: true }));
+                const important = /recharg|wallet|payment|transaction|insufficient|denied|error|fail|blocked|complet|success|low balance|रिचार्ज|वॉलेट|भुगतान|लेन|अस्वीकृत|విఫల|రీఛార్జ్|వాలెట్|చెల్లింపు|నిరాకర|ప్రయాణం|పూర్త/i.test(msg);
+                if (important && (cat === 'success' || cat === 'error' || cat === 'warning')) {
+                    const dk = 'flash:' + cat + ':' + msg.slice(0, 80);
+                    if (sessionStorage.getItem(TTS_LAST_EVENT_KEY) !== dk && isVoiceEnabled()) {
+                        sessionStorage.setItem(TTS_LAST_EVENT_KEY, dk);
+                        speakText(msg, { force: false }).catch(() => {});
+                    }
+                }
+            });
+
             const insufficient = {{ insufficient_funds|default(false)|tojson }};
             const balance = {{ wallet_balance|default(0.0)|tojson }};
             const minBalance = {{ min_balance|default(50)|tojson }};
 
             if (insufficient) {
                 showLowBalancePopup(balance, minBalance);
+                // Auto-announce (will play if voice was enabled; otherwise user can press Listen)
+                announce('insufficient_funds_msg', { balance: Number(balance).toFixed(2), minBalance: Number(minBalance).toFixed(2) }, { dedupeKey: 'insufficient:' + Number(balance).toFixed(2) })
+                    .then(r => { if (r && r.reason === 'disabled') showVoiceNotice(ttsText('enableVoice')); });
             }
+
+            // Announce journey state transitions (entry/exit/completion) detected on load.
+            handleJourneyStateOnLoad();
+            bindHoverSpeech(document);
         });
 
         function showLowBalancePopup(balance, minBalance) {
             const existing = document.getElementById('low-balance-popup');
             if (existing) { existing.remove(); }
 
+            const b = Number(balance).toFixed(2);
+            const m = Number(minBalance).toFixed(2);
+            const msg = ttsText('insufficient_funds_msg', { balance: b, minBalance: m });
             const warningModal = document.createElement('div');
             warningModal.id = 'low-balance-popup';
             warningModal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
@@ -518,14 +1006,17 @@
                         </svg>
                     </div>
                     <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.insufficient_funds }}</h3>
-                    <p class="text-slate-500 mb-4">Your wallet balance is below the minimum required amount for entry, so the gate will not open. Please recharge to continue.</p>
+                    <p class="text-slate-500 mb-4" id="low-balance-popup-msg">${esc(msg)}</p>
                     <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
-                        <p class="font-semibold">{{ t.current_balance }}: &#8377;${Number(balance).toFixed(2)}</p>
-                        <p>Minimum Required: &#8377;${Number(minBalance).toFixed(2)}</p>
+                        <p class="font-semibold">{{ t.current_balance }}: &#8377;${b}</p>
+                        <p>Minimum: &#8377;${m}</p>
                     </div>
-                    <button onclick="document.getElementById('low-balance-popup').remove()" class="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold transition">
-                        {{ t.understand }}
-                    </button>
+                    <div class="flex gap-3">
+                        <button onclick="announce('insufficient_funds_msg', {balance:'${b}', minBalance:'${m}'}, {force:true})" class="flex-1 py-3 rounded-xl bg-red-100 text-red-700 font-semibold hover:bg-red-200 transition">${esc(ttsText('listen'))}</button>
+                        <button onclick="stopAnnouncement(); document.getElementById('low-balance-popup').remove()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold transition">
+                            {{ t.understand }}
+                        </button>
+                    </div>
                 </div>
             `;
             document.body.appendChild(warningModal);
@@ -637,6 +1128,13 @@
                                 showPaymentStatus('Verification failed', verifyData.message || 'The payment could not be confirmed.', false);
                                 return;
                             }
+                            try {
+                                sessionStorage.setItem('qtick_pending_announcement', JSON.stringify({
+                                    type: 'recharge_success',
+                                    amount: Number(amount).toFixed(2),
+                                    balance: verifyData.balance
+                                }));
+                            } catch(e) {}
                             window.location.reload();
                         } catch (error) {
                             closePaymentStatus();
@@ -665,12 +1163,33 @@
             modal.className = 'fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4';
             modal.innerHTML = `
                 <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl text-center" role="alertdialog" aria-modal="true">
-                    <h3 class="text-xl font-bold text-slate-800 mb-2">${title}</h3>
-                    <p class="text-slate-500 mb-5">${message}</p>
-                    <button onclick="closePaymentStatus()" class="w-full py-3 rounded-xl ${success ? 'bg-cyan-600' : 'bg-slate-700'} text-white font-semibold">Close</button>
+                    <h3 class="text-xl font-bold text-slate-800 mb-2">${esc(title)}</h3>
+                    <p class="text-slate-500 mb-5">${esc(message)}</p>
+                    <div class="flex gap-3">
+                        <button id="payment-status-listen" type="button" class="flex-1 py-3 rounded-xl bg-slate-100 text-slate-700 font-semibold">Listen</button>
+                        <button onclick="closePaymentStatus()" type="button" class="flex-1 py-3 rounded-xl ${success ? 'bg-cyan-600' : 'bg-slate-700'} text-white font-semibold">Close</button>
+                    </div>
                 </div>
             `;
             document.body.appendChild(modal);
+            const listenBtn = document.getElementById('payment-status-listen');
+            let say = (title ? (title + '. ') : '') + (message || '');
+            const tLower = (title || '').toLowerCase();
+            if (tLower.includes('cancel')) {
+                say = getLang()==='hi' ? 'भुगतान रद्द कर दिया गया। वॉलेट बैलेंस में कोई बदलाव नहीं हुआ।' : (getLang()==='te' ? 'చెల్లింపు రద్దు చేయబడింది. వాలెట్ బ్యాలెన్స్‌లో ఎలాంటి మార్పు లేదు.' : say);
+            } else if (tLower.includes('fail') || tLower.includes('error')) {
+                say = getLang()==='hi' ? 'भुगतान प्रक्रिया विफल रही। कृपया फिर से प्रयास करें।' : (getLang()==='te' ? 'చెల్లింపు ప్రక్రియ విఫలమైంది. దయచేసి మళ్లీ ప్రయత్నించండి.' : say);
+            } else if (tLower.includes('success')) {
+                say = getLang()==='hi' ? 'भुगतान सफल रहा।' : (getLang()==='te' ? 'చెల్లింపు విజయవంతమైంది.' : say);
+            }
+            if (listenBtn) { listenBtn.textContent = ttsText('listen'); listenBtn.onclick = () => speakText(say, { force: true }); }
+            // Speak important final statuses (failures/cancelled). Skip transient "Creating/Verifying..."
+            const transient = /creating|verifying|processing|waiting/i.test(title || '');
+            if (!transient) {
+                const key = 'paystatus:' + String(title||'') + ':' + String(message||'').slice(0,40);
+                const last = sessionStorage.getItem(TTS_LAST_EVENT_KEY);
+                if (last !== key && isVoiceEnabled()) { sessionStorage.setItem(TTS_LAST_EVENT_KEY, key); speakText(say, { force: false }).catch(()=>{}); }
+            }
         }
 
         function closePaymentStatus() {
@@ -748,13 +1267,14 @@
                         : `<span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-600">${esc(t.status||'')}</span>`);
                 const row = document.createElement('div');
                 row.className = 'p-3 rounded-xl bg-slate-50 border border-slate-100';
-                row.innerHTML = `<div class="flex items-center justify-between mb-1"><div class="flex items-center gap-2 flex-wrap"><span class="text-sm font-bold text-blue-700">${esc(t.from_station||'?')}</span><span class="text-slate-400 text-xs">&rarr;</span><span class="text-sm font-bold text-red-700">${esc(t.to_station||'-')}</span></div>${badge}</div><p class="text-xs text-slate-500">${esc(t.entry_time||'')}${t.exit_time ? ' &rarr; ' + esc(String(t.exit_time).slice(-8)) : ''}</p>`;
+                row.innerHTML = `<div class="flex items-center justify-between mb-1"><div class="flex items-center gap-2 flex-wrap"><span class="text-sm font-bold text-blue-700 cursor-help" tabindex="0" data-tts-key="station_from" data-station="${esc(t.from_station||'')}">${esc(t.from_station||'?')}</span><span class="text-slate-400 text-xs">&rarr;</span><span class="text-sm font-bold text-red-700 cursor-help" tabindex="0" data-tts-key="station_to" data-station="${esc(t.to_station||'')}">${esc(t.to_station||'-')}</span></div>${badge}</div><p class="text-xs text-slate-500">${esc(t.entry_time||'')}${t.exit_time ? ' &rarr; ' + esc(String(t.exit_time).slice(-8)) : ''}</p>`;
                 list.appendChild(row);
             });
             if (!items.length) list.innerHTML = '<div class="text-center py-6 text-slate-400"><p class="text-sm">{{ t.no_journeys }}</p></div>';
             document.getElementById('travel-count').textContent = items.length;
             document.getElementById('travel-completed').textContent = completed;
             document.getElementById('travel-spent').textContent = 'Rs.' + Math.round(spent);
+            bindHoverSpeech(list);
         }
 
         function applyTxnFilter() {
@@ -810,6 +1330,7 @@
                         const currentBalance = document.getElementById('wallet-balance');
                         if (currentBalance && currentBalance.textContent !== newBalance.textContent) {
                             currentBalance.textContent = newBalance.textContent;
+                            if (newBalance.dataset.balance) currentBalance.dataset.balance = newBalance.dataset.balance;
                         }
                     }
                     
@@ -846,6 +1367,14 @@
                     if (data.has_denial && data.id !== lastDenialId) {
                         lastDenialId = data.id;
                         showDenialPopup(data.reason, data.message, data.timestamp);
+                        const speech = denialSpeechText(data.reason, data.message);
+                        const dk = 'denial:' + data.id;
+                        if (sessionStorage.getItem(TTS_LAST_EVENT_KEY) !== dk) {
+                            speakText(speech, { force: false }).then(r => {
+                                if (r && r.ok) sessionStorage.setItem(TTS_LAST_EVENT_KEY, dk);
+                                if (r && r.reason === 'disabled') showVoiceNotice(ttsText('enableVoice'));
+                            }).catch(() => {});
+                        }
                     }
                 })
                 .catch(error => {
@@ -885,6 +1414,45 @@
             }
         }
 
+        function denialSpeechText(reason, message) {
+            const r = String(reason || '').toLowerCase();
+            const m = String(message || '');
+            // Map known server reasons to localized spoken messages
+            const balMatch = m.match(/balance\s+Rs\.?([0-9]+(?:\.[0-9]+)?)/i);
+            const minMatch = m.match(/minimum\s+Rs\.?([0-9]+(?:\.[0-9]+)?)/i);
+            const fareMatch = m.match(/fare\s+Rs\.?([0-9]+(?:\.[0-9]+)?)/i);
+            if (r.includes('low balance') || r.includes('insufficient')) {
+                const balance = balMatch ? balMatch[1] : ({{ wallet_balance|default(0.0)|tojson }}).toFixed ? Number({{ wallet_balance|default(0.0)|tojson }}).toFixed(2) : '0.00';
+                const minBalance = fareMatch ? fareMatch[1] : (minMatch ? minMatch[1] : Number({{ min_balance|default(50)|tojson }}).toFixed(2));
+                return ttsText('insufficient_funds_msg', { balance, minBalance });
+            }
+            if (r.includes('journey already in progress') || r.includes('entry blocked')) {
+                // keep it clear and localized
+                const stationMatch = m.match(/from\s+([A-Za-z0-9 _-]+)/i);
+                const station = stationMatch ? stationMatch[1].trim() : '';
+                if (getLang() === 'hi') return station ? `प्रवेश अस्वीकृत। आपकी यात्रा पहले से ${station} से चल रही है। नई यात्रा शुरू करने से पहले बाहर निकलें।` : 'प्रवेश अस्वीकृत। आपकी यात्रा पहले से चल रही है। नई यात्रा शुरू करने से पहले बाहर निकलें।';
+                if (getLang() === 'te') return station ? `ప్రవేశం నిరాకరించబడింది. మీ ప్రయాణం ఇప్పటికే ${station} నుండి జరుగుతోంది. కొత్త ప్రయాణం ప్రారంభించే ముందు నిష్క్రమించండి.` : 'ప్రవేశం నిరాకరించబడింది. మీ ప్రయాణం ఇప్పటికే జరుగుతోంది. కొత్త ప్రయాణం ప్రారంభించే ముందు నిష్క్రమించండి.';
+                return station ? `Entry blocked. You already have a journey in progress from ${station}. Please exit before starting a new journey.` : 'Entry blocked. You already have a journey in progress. Please exit before starting a new journey.';
+            }
+            if (r.includes('no active journey') || r.includes('illegal exit')) {
+                if (getLang() === 'hi') return 'निकास अस्वीकृत। कोई सक्रिय यात्रा नहीं मिली। इस प्रयास की सूचना ऑपरेटर को दे दी गई है।';
+                if (getLang() === 'te') return 'నిష్క్రమణ నిరాకరించబడింది. క్రియాశీల ప్రయాణం కనబడలేదు. ఈ ప్రయత్నం ఆపరేటర్‌కు నివేదించబడింది.';
+                return 'Exit blocked. No active journey found. This attempt was reported to the operator.';
+            }
+            if (r.includes('travel time')) {
+                if (getLang() === 'hi') return 'निकास अस्वीकृत। यात्रा का समय असामान्य पाया गया। इस प्रयास की सूचना ऑपरेटर को दी गई है।';
+                if (getLang() === 'te') return 'నిష్క్రమణ నిరాకరించబడింది. ప్రయాణ సమయం అసాధారణంగా ఉంది. ఈ ప్రయత్నం ఆపరేటర్‌కు నివేదించబడింది.';
+                return 'Exit blocked. Suspicious travel time detected. This attempt was reported to the operator.';
+            }
+            if (r.includes('no wallet')) {
+                if (getLang() === 'hi') return 'प्रवेश अस्वीकृत। वॉलेट नहीं मिला। कृपया अपना वॉलेट बनाएं।';
+                if (getLang() === 'te') return 'ప్రవేశం నిరాకరించబడింది. వాలెట్ కనబడలేదు. దయచేసి మీ వాలెట్‌ను సృష్టించండి.';
+                return 'Access denied. No wallet found. Please create your wallet.';
+            }
+            // Fallback: localized prefix + server message (server message may be English)
+            return ttsText('access_denied_msg', { reason, message: m });
+        }
+
         function showDenialPopup(reason, message, timestamp) {
             // Remove existing denial popup if any
             const existingPopup = document.getElementById('denial-popup');
@@ -893,6 +1461,7 @@
             }
 
             const stamp = timestamp ? String(timestamp).replace('T', ' ').split('.')[0] : new Date().toLocaleString();
+            const speech = denialSpeechText(reason, message);
 
             const denialModal = document.createElement('div');
             denialModal.id = 'denial-popup';
@@ -905,22 +1474,28 @@
                         </svg>
                     </div>
                     <h3 class="text-xl font-bold text-slate-800 mb-2">{{ t.access_denied }}</h3>
-                    <p class="text-slate-500 mb-4">${message}</p>
+                    <p class="text-slate-500 mb-4">${esc(message || '')}</p>
                     <div class="text-sm text-slate-600 bg-red-50 rounded-xl p-4 mb-4">
-                        <p class="font-semibold">Reason: ${reason}</p>
-                        <p class="mt-1 text-xs text-slate-500">Time: ${stamp}</p>
+                        <p class="font-semibold">${esc('{{ t.reason }}'.replace('{reason}', String(reason || '')))}</p>
+                        <p class="mt-1 text-xs text-slate-500">${esc('{{ t.time_label }}'.replace('{time}', stamp))}</p>
                     </div>
-                    <button onclick="dismissDenialPopup()" class="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold transition">
-                        {{ t.understand }}
-                    </button>
+                    <div class="flex gap-3">
+                        <button id="denial-listen-btn" class="flex-1 py-3 rounded-xl bg-red-100 text-red-700 font-semibold hover:bg-red-200 transition">${esc(ttsText('listen'))}</button>
+                        <button onclick="dismissDenialPopup()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-red-600 to-orange-600 text-white font-semibold transition">
+                            {{ t.understand }}
+                        </button>
+                    </div>
                 </div>
             `;
             document.body.appendChild(denialModal);
+            const listenBtn = document.getElementById('denial-listen-btn');
+            if (listenBtn) listenBtn.addEventListener('click', () => speakText(speech, { force: true }));
         }
 
         // Acknowledge the notice server-side so it is not re-shown on the next
         // page load. A new denial re-raises it.
         function dismissDenialPopup() {
+            stopAnnouncement();
             const popup = document.getElementById('denial-popup');
             if (popup) { popup.remove(); }
             fetch('/api/user/clear-denial', { method: 'POST' })
@@ -932,11 +1507,132 @@
                 clearInterval(refreshInterval);
             }
         }
+
+        const passengerGateType = {{ ('EXIT' if active_travel else 'ENTRY') | tojson }};
+        const passengerAutoScan = {
+            stableSince: { ENTRY: null, EXIT: null },
+            lastBox: { ENTRY: null, EXIT: null },
+            inFlight: { ENTRY: false, EXIT: false },
+            cooldownUntil: { ENTRY: 0, EXIT: 0 },
+            timer: null,
+            stableMs: 1500,
+            pollMs: 700,
+            cooldownMs: 12000,
+        };
+
+        function passengerFaceMoved(gateType, box) {
+            const lastBox = passengerAutoScan.lastBox[gateType];
+            if (!lastBox || !box) return false;
+            const dx = Math.abs((box.x + box.w / 2) - (lastBox.x + lastBox.w / 2));
+            const dy = Math.abs((box.y + box.h / 2) - (lastBox.y + lastBox.h / 2));
+            return dx > Math.max(12, box.w * 0.08) || dy > Math.max(12, box.h * 0.08);
+        }
+
+        async function verifyPassengerFace(gateType, imageBase64) {
+            if (passengerAutoScan.inFlight[gateType]) return;
+            if (Date.now() < passengerAutoScan.cooldownUntil[gateType]) return;
+            passengerAutoScan.inFlight[gateType] = true;
+            try {
+                const response = await fetch('/api/face/verify', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        gate_type: gateType,
+                        action: gateType,
+                        image_base64: imageBase64,
+                    })
+                });
+                const data = await response.json().catch(() => ({ success: false }));
+                if (data.success) {
+                    passengerAutoScan.cooldownUntil[gateType] = Date.now() + passengerAutoScan.cooldownMs;
+                } else if (data.cooldown) {
+                    passengerAutoScan.cooldownUntil[gateType] = Date.now() + passengerAutoScan.cooldownMs;
+                } else {
+                    passengerAutoScan.cooldownUntil[gateType] = Date.now() + 3000;
+                }
+            } catch (error) {
+                passengerAutoScan.cooldownUntil[gateType] = Date.now() + 3000;
+            } finally {
+                passengerAutoScan.stableSince[gateType] = null;
+                passengerAutoScan.lastBox[gateType] = null;
+                passengerAutoScan.inFlight[gateType] = false;
+            }
+        }
+
+        async function pollPassengerGate(gateType) {
+            if (document.hidden) return;
+            if (passengerAutoScan.inFlight[gateType]) return;
+            if (Date.now() < passengerAutoScan.cooldownUntil[gateType]) return;
+            try {
+                const frameResponse = await fetch('/api/face/live_frame?gate_type=' + gateType, {
+                    credentials: 'same-origin',
+                });
+                const frameData = await frameResponse.json();
+                if (!frameResponse.ok || frameData.status !== 'success' || !frameData.image_base64) {
+                    passengerAutoScan.stableSince[gateType] = null;
+                    passengerAutoScan.lastBox[gateType] = null;
+                    return;
+                }
+                const analysisResponse = await fetch('/api/face/analyze_frame', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        image_base64: frameData.image_base64,
+                        device_id: gateType,
+                    })
+                });
+                const analysis = await analysisResponse.json();
+                if (!analysis.ok) {
+                    passengerAutoScan.stableSince[gateType] = null;
+                    passengerAutoScan.lastBox[gateType] = null;
+                    return;
+                }
+                if (passengerFaceMoved(gateType, analysis.box)) {
+                    passengerAutoScan.stableSince[gateType] = null;
+                }
+                passengerAutoScan.lastBox[gateType] = analysis.box || passengerAutoScan.lastBox[gateType];
+                if (!passengerAutoScan.stableSince[gateType]) {
+                    passengerAutoScan.stableSince[gateType] = Date.now();
+                }
+                if (Date.now() - passengerAutoScan.stableSince[gateType] >= passengerAutoScan.stableMs) {
+                    await verifyPassengerFace(gateType, frameData.image_base64);
+                }
+            } catch (error) {
+                passengerAutoScan.stableSince[gateType] = null;
+                passengerAutoScan.lastBox[gateType] = null;
+            }
+        }
+
+        function startPassengerAutoScan() {
+            if (passengerAutoScan.timer) return;
+            const poll = () => {
+                pollPassengerGate(passengerGateType);
+            };
+            poll();
+            passengerAutoScan.timer = setInterval(poll, passengerAutoScan.pollMs);
+        }
+
+        function stopPassengerAutoScan() {
+            if (passengerAutoScan.timer) {
+                clearInterval(passengerAutoScan.timer);
+                passengerAutoScan.timer = null;
+            }
+        }
         
         // Show latest server-side denial immediately on load (e.g. travel-time anomaly).
         if (initialDenial && initialDenial.id) {
             lastDenialId = initialDenial.id;
             showDenialPopup(initialDenial.reason, initialDenial.message, initialDenial.timestamp);
+            const denialSpeech = denialSpeechText(initialDenial.reason, initialDenial.message);
+            const dk = 'denial:' + initialDenial.id;
+            if (sessionStorage.getItem(TTS_LAST_EVENT_KEY) !== dk) {
+                speakText(denialSpeech, { force: false }).then(r => {
+                    if (r && r.ok) sessionStorage.setItem(TTS_LAST_EVENT_KEY, dk);
+                    if (r && r.reason === 'disabled') showVoiceNotice(ttsText('enableVoice'));
+                }).catch(() => {});
+            }
         }
 
         // Render filterable history/transactions on load
@@ -945,9 +1641,17 @@
 
         // Start auto-refresh when page loads
         startAutoRefresh();
+        startPassengerAutoScan();
         
         // Stop auto-refresh when page is unloaded
-        window.addEventListener('beforeunload', stopAutoRefresh);
+        window.addEventListener('beforeunload', function() {
+            stopAutoRefresh();
+            stopPassengerAutoScan();
+        });
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden) stopPassengerAutoScan();
+            else startPassengerAutoScan();
+        });
     </script>
 </body>
 </html>
