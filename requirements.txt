@@ -6,6 +6,8 @@ MarkupSafe>=2.1.0
 click>=8.1.0
 blinker>=1.6.0
 Flask-Mail>=0.9.1
+razorpay
+python-dotenv>=1.0.0
 
 # Test runner (dev/test only)
 pytest>=7.0.0
